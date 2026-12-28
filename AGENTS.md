@@ -51,6 +51,14 @@ bash init.sh build
 9. 修改前后运行检查，区分静态检查、编译、双节点实测和实车验证。证据不足时保留待验证状态。
 10. 修改功能时一起更新测试与进度。基线清单只随明确的厂家版本更新而更新。
 
+## Orin 通信改造强制边界
+
+- 只允许替换 `Stm32_Serial` 的配置、打开、清空、状态、读、写与关闭实现。必须遵守 [Orin 详细设计](docs/ORIN_DESIGN.md)第 2 节的精确清单。保留全部 10 处 `write`、原参数和原异常处理。禁止改动更上层的业务或把它搬到适配器中。
+- 改造版只允许在厂家 `a25ef67` 上替换 `wheeltec_robot.h:21,203`、`wheeltec_robot.cpp:513` 和 `CMakeLists.txt:61` 的指定片段，新增 `ros_frame_port.hpp` 和 `ros_frame_port.cpp`。第 513 行仅允许没有读到 1 字节时返回 `false`，不得注入字节或改变判帧、状态和回调顺序。
+- 每轮修改后立即在根目录运行 `python3 tools/check_orin.py`。任何失败均停止交付，先定位越界差异，保留用户的其他工作。不得更新厂家清单、放宽检查或跳过钩子来取得通过。
+- 提交前运行 `python3 tools/test_orin.py -v`，暂存后执行 `python3 tools/check.py --staged`，核对工作区及暂存区。Git 提交钩子复查。还须人工审查新增通信实现并逐帧验收，禁止仅凭静态通过宣称收发等价。
+- 主控板按[主控板详细设计](docs/BOARD_DESIGN.md)在独立的 `board_ws/src/` 下开发，不向 Orin 的 `src/` 添加板端包。
+
 ## 双板交付要求
 
 - 两端独立交付。WSL 验证过的同一提交分别在 Orin NX 和主控板原生构建。只带对应端源码及必要的接口包，禁止复制另一台机器的 `build/`、`install/` 或 `log/`。

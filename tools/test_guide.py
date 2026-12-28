@@ -1,4 +1,4 @@
-"""Exercise the staged manual policy in an isolated Git repository."""
+"""Exercise the guide and Orin checks in an isolated Git repository."""
 
 import re
 import shutil
@@ -12,12 +12,12 @@ GUIDE = "docs/USER_GUIDE.md"
 
 
 class GuideHookTest(unittest.TestCase):
-    def git(self, *args, ok=True):
+    def git(self, *args, ok=True, reason=GUIDE):
         result = subprocess.run(["git", *args], cwd=self.repo, capture_output=True)
         message = (result.stdout + result.stderr).decode("utf-8", "replace")
         self.assertEqual(result.returncode == 0, ok, message)
         if not ok:
-            self.assertIn(GUIDE, message)
+            self.assertIn(reason, message)
 
     def test_staged_snapshot(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -27,10 +27,12 @@ class GuideHookTest(unittest.TestCase):
             self.git("config", "user.email", "guide@example.invalid")
             self.git("config", "commit.gpgSign", "false")
             self.git("config", "core.hooksPath", ".githooks")
-            for name in [GUIDE, "tools/check.py", ".githooks/pre-commit"]:
+            shutil.copytree(ROOT / "src", self.repo / "src", copy_function=shutil.copyfile)
+            for name in [GUIDE, ".gitattributes", ".gitignore", "tools/check.py", "tools/check_orin.py",
+                         "references/manifest.json", ".githooks/pre-commit"]:
                 dest = self.repo / name
                 dest.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(ROOT / name, dest)
+                shutil.copyfile(ROOT / name, dest)
             hook = self.repo / ".githooks/pre-commit"
             hook.chmod(0o755)
             self.git("add", ".")
@@ -56,6 +58,20 @@ class GuideHookTest(unittest.TestCase):
             guide.write_text(original + "\nUpdated installation steps.\n", encoding="utf-8")
             self.git("add", GUIDE)
             guide.write_text(original, encoding="utf-8")
+            # Staging an illegal driver and then restoring it only in the
+            # worktree must not hide the staged change, or vice versa.
+            driver = self.repo / "src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp"
+            clean = driver.read_bytes()
+            modified = clean.replace(b"Sampling_Time =", b"Sampling_Time = 2 *", 1)
+            self.assertNotEqual(clean, modified)
+            driver.write_bytes(modified)
+            self.git("add", str(driver))
+            driver.write_bytes(clean)
+            self.git("commit", "-qm", "Changed index", ok=False, reason="Orin index")
+            self.git("add", str(driver))
+            driver.write_bytes(modified)
+            self.git("commit", "-qm", "Changed worktree", ok=False, reason="Orin worktree")
+            driver.write_bytes(clean)
             self.git("commit", "-qm", "Commit staged guide despite later edits")
 
 

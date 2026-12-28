@@ -9,6 +9,14 @@
 | Orin NX 端 | 基于厂家 Orin Humble 源码改造通信边界。保留底盘、机械臂、灯光、升降、回充和安全控制的原业务接口，以及反馈解析、里程计积分和发布条件。 |
 | 主控板端 | 在已部署的 Humble 上从零建立独立通信工程。收指令帧、发反馈帧，不依赖完整整车工程或串口库。WSL 中由该端模拟底盘反馈。 |
 
+## Orin 强制修改边界
+
+只允许替换 `Stm32_Serial` 的配置、初始化、清空、状态查询、读写和关闭实现。原有 10 处 `write`、回调条件、实参和调用顺序不得修改。不得改动上层实现，也不得在通信层重写业务。完整清单见 `docs/ORIN_DESIGN.md` 第 2 节。
+
+唯一允许的读取调用改动在 `wheeltec_robot.cpp:513`。未取得 1 个字节时结束本次 `Get_Sensor_Data()` 并返回 `false`，保留原外层循环和回调。读到实际字节，包括零值，仍走原来的解析路径。对端不需要为超时发送占位数据。
+
+每次修改后执行 `python3 tools/check_orin.py`。提交前同时核对暂存区和工作区。比对依据固定为厂家导入 `a25ef67`，不能只和上一次提交比较。任何越界改动必须阻止提交。新增适配器还需人工审查与闭环逐帧验证。
+
 ## 板间传输
 
 板间只使用两个 ROS 2 应用话题。保留原车业务话题。ROS 2 系统话题不计入这两个通道。
@@ -43,4 +51,4 @@
 
 基线为厂商 20261210 的两份 Orin 源码包，仓库提交 `a25ef67`。以 `src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp` 的实际调用为准，排除早期手工复制的 `_car/src`。《R680A 运动底盘与机械臂开发手册》第 16–22 页可核对协议。来源与验收样本分别见 `docs/references.md`、`docs/verification.md`。
 
-**尚未确定**　两条话题的最终名称、ROS 消息类型、QoS 和模拟反馈频率。此前的 `/wheeltec/frame_tx`、`/wheeltec/frame_rx`、`std_msgs/msg/UInt8MultiArray` 和 50 Hz 均为候选值。
+**设计默认值**　下行 `/wheeltec/frame_tx`，上行 `/wheeltec/frame_rx`。两端采用 `std_msgs/msg/UInt8MultiArray` 和 Reliable、Volatile、KeepAll。模拟底盘默认 50 Hz。它们是本项目的设计选择，待双端实测。接口和边界见 `docs/ORIN_DESIGN.md`，独立主控板及测试向量见 `docs/BOARD_DESIGN.md`。

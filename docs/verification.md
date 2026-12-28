@@ -29,13 +29,34 @@ git config --get core.hooksPath
 python3 tools/test_guide.py -v
 ```
 
-本仓库的 [pre-commit](../.githooks/pre-commit) 调用 `tools/check.py --staged-guide`。
+本仓库的 [pre-commit](../.githooks/pre-commit) 调用 `tools/check.py --staged`。
 `git am` 和自动创建合并提交时也复用此检查。非空更新需要同时暂存手册，删除、只改日期或空白、缺少必要章节都会被拒绝。
 先检查 `git diff --cached`，再执行 `git add docs/USER_GUIDE.md` 并重新提交。只修改工作区文件不够。
 脚本检查暂存版本和章节。命令与本次功能是否一致仍需按手册实测。此 Git 钩子与 Codex 的模型校验相互独立。
 
 Windows 可用 `python` 运行相同测试。若此机器的 Git 因仓库所有者不同而中止，请先核实目录和所有者。
 确认是本仓库后，可在本次 Git 命令中加 `-c safe.directory=C:/tangyapeng/wsl_workspace/_car_wsl_development`，无需全局放行。
+
+## Orin 通信边界
+
+[Orin 设计](ORIN_DESIGN.md)第 2 节与 [检查器](../tools/check_orin.py)固定 `a25ef67` 导入清单。全部 61 个原始源码树文件逐字节比对，不能通过修改清单或上一个提交隐藏差异。
+
+```bash
+# 每次修改后，仓库根目录
+python3 tools/check_orin.py
+python3 tools/test_orin.py -v
+git diff a25ef67 -- src/
+git status --short -- src/
+# 暂存后，包含手册与原始源码边界
+python3 tools/check.py --staged
+```
+
+- `vendor` 仅指完整基线。`ros-port` 只允许 `wheeltec_robot.h:21,203`、`wheeltec_robot.cpp:513`、`CMakeLists.txt:61` 四处字面替换以及两个规定的新文件。检查器在内存撤回替换，原文件哈希必须与导入清单一致。其余源码树中的新文件、删除、链接、换行或业务改动都会失败。工作区忽略 `__pycache__` 中的 `.pyc`。
+- 新增头文件与设计中的声明逐字节匹配。实现文件限 `src/turn_on_wheeltec_robot/src/ros_frame_port.cpp`，检查器核对其头文件引用。实现逻辑必须另行评审，特别检查是否改写帧、引入业务逻辑或另加定时下行。完整功能还需通过构建和收发测试验证。
+- Git 钩子对暂存区和工作区分别检查，不能通过只暂存合法部分或暂存后恢复文件掩盖业务改动。`python3 tools/check_orin.py --staged` 可单查 Git 暂存区。若 Windows 因所有权拒绝访问，核实后可用上节的单次 Git 选项加 `hook run pre-commit`。
+- `tools/test_orin.py` 在内存验证合法替换、缺项、10 个写入长度、同一行夹带逻辑、阈值、回调、积分、校验、超时、其他包与清单。`tools/test_guide.py` 在隔离 Git 仓库实际测试手册及两种越界提交。测试不向正式源码写入内容。
+
+**本轮证据**　Windows 与 WSL 离线检查通过。WSL 使用原厂目标已有编译参数，在临时副本套用设计的替换，分别对驱动与 Humble 接口示例执行 `g++ -fsyntax-only`。编译器实际默认 C++17，两项通过。驱动第 895、898 行保留原有窄化警告。强制 C++14 会因本机 Humble 头文件所需的 `std::is_same_v` 等特性失败。未链接新实现、未启动节点，也未做双板验证。
 
 ## 目前可执行的检查
 
@@ -48,7 +69,7 @@ bash init.sh baseline
 bash init.sh archives
 ```
 
-- 默认检查文档索引、包名、依赖边界、资料指纹和功能状态。允许后续正常修改工作源码。
+- 默认检查文档索引、包名、依赖边界、资料指纹和功能状态。Orin 只允许上节定义的通信替换。
 - `baseline` 追加核对首批导入源码的文件集合和全部字节，适合首次接手时确认基线。
 - `archives` 追加核对两个本地原包及所选成员。只从 Git 获取项目时，可由资料来源目录补入两份原包。
 - Windows 直接运行 `python tools/check.py --baseline --archives` 也能完成离线验收。
@@ -91,7 +112,7 @@ bash init.sh archives
 | 同一回调连续写入 | 启动回充 1 条，取消回充 2 条，安全开、关各 2 条。逐次比对第 1 条是否被第 2 条覆盖 |
 | 旧尾字节 | 全新实例的首个机械臂有效命令或首个安全设置，首次写出的第 11 字节为 `00`。在速度命令后分别重测，应为 `7D` |
 | 上行流 | 同一串 24 / 19 / 8 字节样本分别整帧、分段、连帧、夹坏校验回放。有效字节、原判帧结果和业务发布序列与基线一致，不人工保证首帧被接受 |
-| 空读与恢复 | 中途停流超过 2 秒不推进解析、不虚构字节，循环尾仍处理回调。恢复后接续原状态。这是无数据场景的检查目标，不预设实现方式 |
+| 空读与恢复 | 中途停流超过 2 秒不推进解析、不虚构字节，循环尾仍处理回调。恢复后接续原状态。仅由第 513 行检查读取长度，不能修改其上的逻辑 |
 | 正常退出 | 等待输入时请求正常退出，主控板保持运行。确认收到停车帧、收臂帧各一次且顺序正确，再停主控板。断链、拥塞和异常退出单独记录 |
 | 模拟闭环 | 在隔离环境覆盖静止、直行、转向和停止。主控板按反馈周期上报原始速度，Orin 按原逻辑积分，校验 IMU、电压发布条件。机械臂只见接收日志 |
 

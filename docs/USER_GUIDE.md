@@ -2,13 +2,13 @@
 
 适用平台为 R680A 底盘与机械臂、Jetson Orin NX、已部署 ROS 2 Humble 的主控板。更新于 2026-12-28。
 
-**第一次使用，请先做第 1 至 4 步。** 目前可在 WSL 构建、安装并检查原厂程序。两端的新通信节点还没有实现。
+**第一次使用，请先做第 1 至 4 步。** 目前可在 WSL 构建、安装并检查原厂程序。两端的详细设计和源码检查已就绪，新通信节点尚未实现。
 不要在真车上运行当前的原厂驱动来测试 ROS 2 通信，它仍会尝试打开串口。
 
 ## 功能与边界
 
 目标是将原串口的收发改为 ROS 2。保留 Orin 的业务话题、打包、校验、字节顺序和逐字节解析。
-主控板端从零新建独立工程。板间固定使用两个应用话题。下表只说明方向与收发行为，正式名称尚未确定。
+主控板端从零新建独立工程。板间固定使用两个应用话题。设计中下行用 `/wheeltec/frame_tx`，上行用 `/wheeltec/frame_rx`。两个通道均传 `std_msgs/msg/UInt8MultiArray` 的 `data`，下表说明预期行为。
 
 | 数据方向 | 你应看到什么 |
 |---|---|
@@ -27,7 +27,10 @@ WSL 本地闭环用速度生成模拟反馈。机械臂等指令只在主控板�
 | `src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp` | Orin 原始收发、打包、解析和里程计入口 |
 | `src/stepper_arm/`、`src/wheeltec_robot_msg/`、`src/depend/` | 机械臂应用、原车消息、原厂依赖。当前没有主控板通信包 |
 | `docs/USER_GUIDE.md`、`docs/INDEX.md` | 本手册和文档索引 |
-| `docs/REQUIREMENTS.md` | 两端功能、两个话题、原始帧兼容要求、待确认项 |
+| `docs/REQUIREMENTS.md` | 两端功能、原始帧兼容要求、强制修改边界 |
+| `docs/ORIN_DESIGN.md` | 第 2 节列出只允许修改的四个位置，第 3 节逐项对照原串口接口和 10 处写入 |
+| `docs/BOARD_DESIGN.md` | 第 2 节列出新包文件和话题，第 3–4 节说明逐字节打印和模拟反馈，第 5 节为联调草案 |
+| `tools/check_orin.py`、`tools/test_orin.py` | 检查 Orin 是否越过通信边界，离线测试禁止的改动 |
 | `docs/verification.md` | 原厂收发位置、双板验收和离线样本 |
 | `docs/references.md`、`references/` | 厂家 ZIP、手册页码和来源清单 |
 | `progress.md`、`features.json` | 哪些功能已验证，哪些还不能部署 |
@@ -57,6 +60,21 @@ bash init.sh
 有两个原厂 ZIP 且源码尚未改造时，还可运行 `bash init.sh archives`。此时应显示 65 个文件校验通过。
 以后修改工作源码请用普通检查 `bash init.sh`，无需修改厂家清单。
 
+### 1.1 每次修改后先确认没有改到业务
+
+在仓库根目录执行以下命令。它们只读取源码，不打开串口。第二条用内存中的副本验证 10 处写入和其他业务改动能否被拦截。
+
+```bash
+cd "$repo"
+python3 tools/check_orin.py
+python3 tools/test_orin.py -v
+```
+
+- 输出 `vendor` 表示仍是完整的原厂串口代码。当前应看到这个结果，不可进入双端运行步骤。
+- 输出 `ros-port` 表示源文件差异在许可范围内。仍须审查新实现，再做构建和逐帧验收。
+- 输出 `FAIL` 时先看报错文件，再执行 `git diff a25ef67 -- src/` 和 `git status --short -- src/`。不要重写厂家清单或直接覆盖现有工作。
+- 提交时把手册与相关变更一起暂存，再运行 `python3 tools/check.py --staged`。正常应出现 `Orin index` 和 `Orin worktree` 两项通过。Git 钩子启用与自测见 `docs/verification.md`。
+
 ### 2. 检查依赖
 
 ```bash
@@ -76,7 +94,7 @@ rosdep install --from-paths src --ignore-src --rosdistro humble
 rosdep check --from-paths src --ignore-src --rosdistro humble
 ```
 
-**本次实测用的临时方案**　如果其他构建依赖齐全，只缺 `nav2_msgs`，也可在以下子目录解包。
+**原厂基线构建用过的临时方案**　如果其他构建依赖齐全，只缺 `nav2_msgs`，也可在以下子目录解包。
 无需全局安装。仅用于本地编译检查，不能让 rosdep 把它识别为已安装的软件包。
 请维持同一终端并直接执行第 3 步。新终端需要重新设置这些路径。
 
@@ -91,7 +109,7 @@ export LD_LIBRARY_PATH="$prefix/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 ros2 pkg prefix nav2_msgs
 ```
 
-最后一条命令应显示解包路径。若仍报缺包，请先解决依赖问题。临时解包时可能出现缺少 `local_setup.*` 的警告，本次以构建结果、安装前缀和程序列表核实成功。
+最后一条命令应显示解包路径。若仍报缺包，请先解决依赖问题。临时解包时可能出现缺少 `local_setup.*` 的警告，原厂基线以构建结果、安装前缀和程序列表核实成功。
 
 ### 3. 在干净目录构建并安装
 
@@ -144,8 +162,8 @@ ros2 pkg executables stepper_arm
 
 | 目标板 | 建议工作区 | 放入 `src/` 的内容 |
 |---|---|---|
-| Orin NX | `$HOME/r680a_deploy/orin_ws` | 改造后的 Orin 包及声明的本地依赖 |
-| 主控板 | `$HOME/r680a_deploy/board_ws` | 从零创建的独立主控板通信包及必要接口，不含整车工程和串口库 |
+| Orin NX | `$HOME/r680a_deploy/orin_ws` | 对应提交根 `src/` 下的 5 个包，含经检查的 `turn_on_wheeltec_robot` |
+| 主控板 | `$HOME/r680a_deploy/board_ws` | 对应提交 `board_ws/src/` 下的 `r680a_frame_board`，不含整车工程和串口库 |
 
 首次部署时先在两块板的普通用户终端分别创建上表所列工作区。只在对应板上执行相应的一行。
 
@@ -182,19 +200,30 @@ done
 
 ### 6. 两端联调与停止
 
-待双端代码交付后，本节必须补齐经实测的源码交付路径、包名、可执行名、参数和逐终端启动命令。
-目前不提供未经验证的启动指令。
+**以下是设计阶段的启动顺序。当前原厂版请停在第 4 步。** 改造完成后只在确认隔离的测试环境按两份设计中的命令启动。板端首次部署还需要单独记录实测结果。
 
-1. 使用与真车隔离的测试环境。各终端加载 Humble 和本端安装目录，确认两端使用同一测试域并能互相发现。
-2. 先启动主控板模拟端，再启动 Orin 通信端。在 WSL 使用两个终端，上板时各板一个终端。
-3. 用 `ros2 topic info -v` 检查两个最终话题。下行应由 Orin 发布、主控板订阅，上行相反。核对消息类型与 QoS。
-4. 在隔离的模拟环境查看主控板逐帧打印，以及 Orin 的 `odom`、`imu/data_raw` 和 `PowerVoltage`。核对原字节、顺序和反馈周期。
-5. 先结束 Orin 端，确认主控板收到原退出流程的末帧，再停止主控板端。保留日志和板端验证结果。
+1. 先确认改造版通过源码检查，再核实两个终端各自的 `ros2 pkg prefix` 都指向第 5 步的新安装。仅凭 `wheeltec_robot_node` 名称无法区分原厂串口版和改造版。
+2. WSL 模拟时为每个终端设置相同、独占的测试域，例如 `export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68`。两块板之间测试时要使用隔离网络，双方均取消仅本机限制，保持域一致。
+3. 终端 A 按 `docs/BOARD_DESIGN.md` 第 5 节启动 `r680a_frame_board` 包的 `frame_board_node`。它启动后即按 `feedback_hz` 发静止反馈，设计默认 50 Hz。
+4. 终端 B 按 `docs/ORIN_DESIGN.md` 第 6 节启动 `turn_on_wheeltec_robot` 包的 `wheeltec_robot_node`。通信适配器在这个进程内创建，不需要第三个转发程序。
+5. 终端 C 参照第 7 步核对两个通道。停止时先结束 Orin，确认主控板依次打印停车和收臂帧，再结束主控板。如果缺帧，保留双方日志并判为待排查。
 
 ### 7. 联调时如何看收发结果
 
 本节供双端工程交付后使用。当前基线没有板间通信话题。联调时用 `ros2 topic list -t` 核对实际话题和类型。
-用 `ros2 topic echo` 加下行话题名观察原始字节，用 `ros2 topic hz` 加上行话题名查看反馈频率，按 Ctrl+C 结束观察。
+在已加载 Humble 且测试域相同的观察终端逐项执行下列命令。持续输出的命令按 Ctrl+C 结束观察后再执行下一条。
+
+```bash
+ros2 topic info -v /wheeltec/frame_tx
+ros2 topic info -v /wheeltec/frame_rx
+ros2 topic echo /wheeltec/frame_tx
+ros2 topic hz /wheeltec/frame_rx
+ros2 topic echo /odom --once
+ros2 topic echo /imu/data_raw --once
+ros2 topic echo /PowerVoltage --once
+```
+
+下行应从 `/r680a_frame_port` 到 `/r680a_frame_board`，上行相反。两端设计采用 Reliable、Volatile、KeepAll。按实际发现结果核对类型和 QoS。若启动前在双方用 `R680A_FRAME_TX`、`R680A_FRAME_RX` 改了名称，观察命令也要使用同名话题。
 
 - 无业务触发时，模拟反馈持续到达，下行命令保持静默。不能用反馈频率判断下行是否缺帧。
 - 一次回充取消或一次安全设置应依次看到两条下行数据。相同机械臂值被原逻辑过滤时没有新数据。
@@ -202,10 +231,12 @@ done
 
 ## 回退
 
-本轮只需关闭测试终端即可退出环境。不要把临时目录写入启动脚本。若后续使用版本化部署，先停止新节点，
+本轮没有安装新通信节点，关闭测试终端即可退出环境。不要把临时目录写入启动脚本。若后续使用版本化部署，先停止新节点，
 在全新终端加载原来的 Humble 和上一版工作区的 `install/setup.bash`，用 `ros2 pkg prefix` 核实路径后再恢复原运行方式。
 
 ## 更新记录
+
+- 2026-12-28　增加 Orin 和主控板两份详细设计、每次修改后的边界检查、拟定部署路径与联调顺序。核对了原厂源码及临时副本的接口语法。构建入口不变，当前没有可启动的双端改造版。
 
 - 2026-12-28　通信要求集中到 `docs/REQUIREMENTS.md`。原厂收发位置和测试样本见 `docs/verification.md`。构建、安装和运行入口不变。
 - 2026-12-28　新增双板原生构建标准、两个帧话题和部署步骤。WSL Ubuntu 22.04.5 x86_64 上临时补齐 `nav2_msgs` 后，

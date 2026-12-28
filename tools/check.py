@@ -9,6 +9,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZipFile
 
+from check_orin import check_orin
+
 ROOT = Path(__file__).resolve().parents[1]
 REF = ROOT / "references"
 IGNORED = {".git", "__pycache__", "build", "install", "log"}
@@ -176,10 +178,15 @@ def main():
     parser.add_argument("--baseline", action="store_true", help="包括改造前的全量源码")
     parser.add_argument("--archives", action="store_true", help="比对厂家 ZIP 和导入成员")
     parser.add_argument("--staged-guide", action="store_true", help="仅检查暂存的使用手册")
+    parser.add_argument("--staged", action="store_true", help="提交前检查手册和 Orin 暂存区、工作区")
     args = parser.parse_args()
-    if args.staged_guide:
+    if args.staged or args.staged_guide:
         check_staged_guide()
+        if args.staged:
+            check_orin(staged=True)
+            check_orin()
         return
+    check_orin()
     check_execution_hooks()
     check_docs()
     check_packages()

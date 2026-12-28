@@ -28,12 +28,22 @@
     {
       "id": "frame_transport_requirements",
       "status": "recorded",
-      "evidence": "docs/REQUIREMENTS.md 记录两端需求和待定项。docs/verification.md 对照原厂 10 处写入和逐字节读取点，尚未进行双端实测。"
+      "evidence": "docs/REQUIREMENTS.md 记录两端需求和设计默认值。docs/verification.md 对照原厂 10 处写入和逐字节读取点，尚未进行双端实测。"
+    },
+    {
+      "id": "transport_design",
+      "status": "documented",
+      "evidence": "docs/ORIN_DESIGN.md 和 docs/BOARD_DESIGN.md。WSL 临时副本的接口语法检查通过，未链接、未运行。"
+    },
+    {
+      "id": "orin_source_boundary",
+      "status": "offline_verified",
+      "evidence": "tools/check_orin.py、tools/test_orin.py、tools/test_guide.py 和 .githooks/pre-commit。Windows 和 WSL 通过边界用例与暂存区、工作区越界提交拦截。"
     },
     {
       "id": "orin_ros_transport",
       "status": "awaiting_approval",
-      "evidence": "待实现，要求保持原触发与字节等价，禁止另设发送周期。"
+      "evidence": "待实现，只替换串口适配层。第 513 行只检查实际读取长度，全部 10 处写入保持原样。"
     },
     {
       "id": "board_print_and_feedback",
