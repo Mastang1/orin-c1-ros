@@ -8,14 +8,12 @@
 ## 功能与边界
 
 目标是将原串口的收发改为 ROS 2。保留 Orin 的业务话题、打包、校验、字节顺序和逐字节解析。
-主控板端从零新建独立工程。下面的两个应用话题和接收机制为本次设计，待确认后再实现。
+主控板端从零新建独立工程。板间固定使用两个应用话题。下表只说明方向与收发行为，正式名称尚未确定。
 
-| 数据方向 | 暂定话题 | 你应看到什么 |
-|---|---|---|
-| Orin NX → 主控板 | `/wheeltec/frame_tx` | 原写入点直接发一条消息。主控板打印帧长、完整十六进制数据和接收结果 |
-| 主控板 → Orin NX | `/wheeltec/frame_rx` | 反馈按源端事件或周期发送。Orin 仍逐字节读取，按原逻辑解析并计算里程计 |
-
-建议两个话题均用 `std_msgs/msg/UInt8MultiArray`，由 `data` 承载完整原始字节。只有主控板模拟反馈源拟用 50 Hz。下行没有固定发送频率，原程序不写串口时就不发命令。
+| 数据方向 | 你应看到什么 |
+|---|---|
+| Orin NX → 主控板 | 原写入点每次写入只发送一条消息。没有写入就没有下行命令。主控板打印帧长、完整十六进制数据和接收结果。 |
+| 主控板 → Orin NX | 反馈按源端事件或周期发送。Orin 逐字节读取，按原逻辑解析并计算里程计。模拟反馈周期只影响上行。 |
 
 WSL 本地闭环用速度生成模拟反馈。机械臂等指令只在主控板日志中确认收到，收帧不能证明动作完成。
 不增加确认话题，不改帧内容，不拉取 IPC-SHM，不连接 CM7。ROS 2 自带话题和原车业务话题不计入这两个通道。
@@ -29,8 +27,8 @@ WSL 本地闭环用速度生成模拟反馈。机械臂等指令只在主控板�
 | `src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp` | Orin 原始收发、打包、解析和里程计入口 |
 | `src/stepper_arm/`、`src/wheeltec_robot_msg/`、`src/depend/` | 机械臂应用、原车消息、原厂依赖。当前没有主控板通信包 |
 | `docs/USER_GUIDE.md`、`docs/INDEX.md` | 本手册和文档索引 |
-| `docs/architecture.md`、`docs/verification.md` | 架构边界、双板验收和离线样本 |
-| `docs/superpowers/specs/2026-12-28-r680a-frame-transport-design.md` | 逐项对应原始写入、读取和退出处理 |
+| `docs/REQUIREMENTS.md` | 两端功能、两个话题、原始帧兼容要求、待确认项 |
+| `docs/verification.md` | 原厂收发位置、双板验收和离线样本 |
 | `docs/references.md`、`references/` | 厂家 ZIP、手册页码和来源清单 |
 | `progress.md`、`features.json` | 哪些功能已验证，哪些还不能部署 |
 
@@ -195,15 +193,8 @@ done
 
 ### 7. 联调时如何看收发结果
 
-双端交付并按第 6 步启动后，在已加载环境的观察终端执行以下只读命令。当前基线不提供这两个话题。
-
-```bash
-ros2 topic info -v /wheeltec/frame_tx
-ros2 topic info -v /wheeltec/frame_rx
-ros2 topic echo /wheeltec/frame_tx --field data
-```
-
-按 Ctrl+C 停止观察。另用 `ros2 topic hz /wheeltec/frame_rx` 查看模拟反馈频率。
+本节供双端工程交付后使用。当前基线没有板间通信话题。联调时用 `ros2 topic list -t` 核对实际话题和类型。
+用 `ros2 topic echo` 加下行话题名观察原始字节，用 `ros2 topic hz` 加上行话题名查看反馈频率，按 Ctrl+C 结束观察。
 
 - 无业务触发时，模拟反馈持续到达，下行命令保持静默。不能用反馈频率判断下行是否缺帧。
 - 一次回充取消或一次安全设置应依次看到两条下行数据。相同机械臂值被原逻辑过滤时没有新数据。
@@ -216,7 +207,7 @@ ros2 topic echo /wheeltec/frame_tx --field data
 
 ## 更新记录
 
-- 2026-12-28　补充通信架构、十处写入的触发条件和双向观察方法。此次仅更新设计及验收要求，原厂构建、部署和运行入口不变。
+- 2026-12-28　通信要求集中到 `docs/REQUIREMENTS.md`。原厂收发位置和测试样本见 `docs/verification.md`。构建、安装和运行入口不变。
 - 2026-12-28　新增双板原生构建标准、两个帧话题和部署步骤。WSL Ubuntu 22.04.5 x86_64 上临时补齐 `nav2_msgs` 后，
   原厂 5 个包通过普通构建及符号链接安装验证。原厂串口代码及退出组帧仍有编译警告。未启动节点，未验证双板。
 - 每次项目更新，维护者应同步修改受影响的步骤并在此说明变化。若部署步骤不变，写明本次影响和验证结果。
