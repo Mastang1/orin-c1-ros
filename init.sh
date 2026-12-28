@@ -10,11 +10,17 @@ case "${1:-check}" in
     *) echo 'Usage: bash init.sh [check|baseline|archives|build]' >&2; exit 2 ;;
 esac
 
-if command -v python3 >/dev/null 2>&1; then
-    python3 tools/check.py "${args[@]}"
-else
-    python tools/check.py "${args[@]}"
+for py in python3 python; do
+    if "$py" -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
+        break
+    fi
+    py=""
+done
+if [[ -z "$py" ]]; then
+    echo "需要 Python 3.10 或更新版本" >&2
+    exit 1
 fi
+"$py" tools/check.py "${args[@]}"
 
 if [[ "${1:-check}" != build ]]; then
     exit 0

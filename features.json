@@ -7,8 +7,8 @@
     },
     {
       "id": "vendor_baseline",
-      "status": "pending",
-      "evidence": "待执行源文件及 ZIP 核验"
+      "status": "verified",
+      "evidence": "5 个包，共 61 个源码树文件及 4 个参考文件。SHA-256 对照两个原包和导入清单通过。"
     },
     {
       "id": "wsl_build",
