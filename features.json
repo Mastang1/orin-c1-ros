@@ -26,14 +26,19 @@
       "evidence": "WSL Ubuntu 22.04.5 x86_64 临时加载 nav2_msgs，5 个原厂包普通构建和符号链接安装通过。系统缺包且 rosdep 未初始化，未验证改造版。"
     },
     {
+      "id": "frame_transport_design",
+      "status": "awaiting_review",
+      "evidence": "docs/architecture.md 与 docs/superpowers/specs/2026-12-28-r680a-frame-transport-design.md 对照原厂 10 个写入点和原逐字节读取点。待确认后实现。"
+    },
+    {
       "id": "orin_ros_transport",
-      "status": "awaiting_design",
-      "evidence": "原字节及收发流程等价"
+      "status": "awaiting_approval",
+      "evidence": "待实现，要求保持原触发与字节等价，禁止另设发送周期。"
     },
     {
       "id": "board_print_and_feedback",
-      "status": "awaiting_design",
-      "evidence": "从零创建主控板 Humble 独立工程。仅两个板间帧话题，原始帧透传、完整打印、周期模拟反馈和本地日志确认。"
+      "status": "awaiting_approval",
+      "evidence": "待实现，从零创建主控板 Humble 独立工程。仅两个板间帧话题，原始帧透传、完整打印、周期模拟反馈和本地日志确认。"
     },
     {
       "id": "local_loop",
