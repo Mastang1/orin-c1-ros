@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -31,6 +32,42 @@ def digest(stream):
     for chunk in iter(lambda: stream.read(1024 * 1024), b""):
         result.update(chunk)
     return result.hexdigest()
+
+
+def check_execution_hooks():
+    config = json.loads((ROOT / ".codex/hooks.json").read_text(encoding="utf-8"))
+    script = "tools/require_model.py"
+    for name in ("UserPromptSubmit", "PreToolUse"):
+        groups = config["hooks"][name]
+        require(any(
+            not group.get("matcher")
+            and hook.get("type") == "command" and not hook.get("async")
+            and all(script in hook.get(key, "") for key in ("command", "commandWindows"))
+            for group in groups for hook in group["hooks"]
+        ), f"缺少同步执行前检查 {name}")
+
+    def expect(payload, code):
+        result = subprocess.run(
+            [sys.executable, "-I", "-S", str(ROOT / script)],
+            input=payload if isinstance(payload, bytes) else json.dumps(payload).encode(),
+            capture_output=True, timeout=10,
+        )
+        require(result.returncode == code, f"执行前检查用例失败 {payload!r}")
+
+    prompt = {"hook_event_name": "UserPromptSubmit", "model": "gpt-6.3-astra"}
+    shell = dict(prompt, hook_event_name="PreToolUse", tool_name="Bash",
+                 tool_input={"command": "git status"})
+    for event in (prompt, shell):
+        expect(event, 0)
+        expect(dict(event, model="gpt-6.3-astra-other"), 2)
+        expect({k: v for k, v in event.items() if k != "model"}, 2)
+    expect(b"{", 2)
+    for tool in ("request_user_input_async", "request_permissions", "apply_patch"):
+        expect(dict(shell, tool_name=tool), 0)
+    for tool in ("mcp__cua_repl__js", "mcp__node_repl__js", "computer_use", None):
+        expect(dict(shell, tool_name=tool), 2)
+    expect(dict(shell, tool_input={"command": "import pyautogui"}), 2)
+    print("Model and CLI policy fixtures OK (offline)")
 
 
 def check_docs():
@@ -103,6 +140,7 @@ def main():
     parser.add_argument("--baseline", action="store_true", help="包括改造前的全量源码")
     parser.add_argument("--archives", action="store_true", help="比对厂家 ZIP 和导入成员")
     args = parser.parse_args()
+    check_execution_hooks()
     check_docs()
     check_packages()
     manifest = json.loads((REF / "manifest.json").read_text(encoding="utf-8"))

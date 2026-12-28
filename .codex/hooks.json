@@ -1,0 +1,29 @@
+{
+  "description": "R680A 只接受 gpt-6.3-astra，项目操作仅限命令行，禁止桌面控制。",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I -S \"$(git rev-parse --show-toplevel)/tools/require_model.py\" || exit 2",
+            "commandWindows": "python -I -S -c \"import runpy,sys; from pathlib import Path; p=Path.cwd(); f=next((d/'tools/require_model.py' for d in (p,*p.parents) if (d/'.git').exists()),None); f and f.is_file() or sys.exit(2); runpy.run_path(str(f),run_name='__main__')\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -I -S \"$(git rev-parse --show-toplevel)/tools/require_model.py\" || exit 2",
+            "commandWindows": "python -I -S -c \"import runpy,sys; from pathlib import Path; p=Path.cwd(); f=next((d/'tools/require_model.py' for d in (p,*p.parents) if (d/'.git').exists()),None); f and f.is_file() or sys.exit(2); runpy.run_path(str(f),run_name='__main__')\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

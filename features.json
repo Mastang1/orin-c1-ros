@@ -6,6 +6,11 @@
       "evidence": "AGENTS.md、docs/INDEX.md、init.sh、tools/check.py"
     },
     {
+      "id": "codex_execution_guard",
+      "status": "offline_verified",
+      "evidence": ".codex/hooks.json 和 tools/require_model.py 检查模型和工具。已用离线用例验证命令行、询问通道及桌面控制拦截，客户端信任待确认。"
+    },
+    {
       "id": "vendor_baseline",
       "status": "verified",
       "evidence": "5 个包，共 61 个源码树文件及 4 个参考文件。SHA-256 对照两个原包和导入清单通过。"
