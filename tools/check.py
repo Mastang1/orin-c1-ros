@@ -1,0 +1,117 @@
+"""Check the R680A working tree and optionally compare it to the import."""
+import argparse
+import hashlib
+import json
+import re
+import sys
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from zipfile import ZipFile
+
+ROOT = Path(__file__).resolve().parents[1]
+REF = ROOT / "references"
+IGNORED = {".git", "__pycache__", "build", "install", "log"}
+ORIGINAL_PACKAGES = {
+    "turn_on_wheeltec_robot", "stepper_arm", "wheeltec_robot_msg",
+    "ackermann_msgs", "serial",
+}
+IPC_DEPENDENCY = re.compile(
+    r"(?im)^\s*(?:#\s*include|import |from |find_package|add_subdirectory|"
+    r"target_link_libraries|fetchcontent_declare|<\w*depend>)[^\n]*ipc[-_]shm"
+)
+
+
+def require(condition, reason):
+    if not condition:
+        raise ValueError(reason)
+
+
+def digest(stream):
+    result = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        result.update(chunk)
+    return result.hexdigest()
+
+
+def check_docs():
+    docs = [ROOT / "AGENTS.md", ROOT / "progress.md", *sorted((ROOT / "docs").glob("*.md"))]
+    for doc in docs:
+        body = doc.read_text(encoding="utf-8")
+        for link in re.findall(r"\]\(([^)]+)\)", body):
+            if "://" not in link:
+                require((doc.parent / link.split("#")[0]).exists(), f"{doc.name} -> {link}")
+    features = json.loads((ROOT / "features.json").read_text(encoding="utf-8"))["features"]
+    ids = {f["id"] for f in features}
+    require(len(ids) == len(features) and "local_loop" in ids, "功能编号重复或缺失")
+    for item in features:
+        require(item["status"] and item["evidence"], item["id"])
+
+
+def check_packages():
+    names = {}
+    for path in sorted((ROOT / "src").rglob("*")):
+        if not path.is_file() or IGNORED.intersection(path.relative_to(ROOT).parts):
+            continue
+        if path.name == "package.xml":
+            name = ET.parse(path).findtext("name")
+            require(name and name not in names, f"包名重复或为空 {path}")
+            names[name] = path
+        if path.name in ("package.xml", "CMakeLists.txt") or path.suffix in (
+            ".cpp", ".cc", ".h", ".hpp", ".py", ".cmake",
+        ):
+            body = path.read_text(encoding="utf-8-sig", errors="replace")
+            require(not IPC_DEPENDENCY.search(body), f"检测到 IPC-SHM 依赖 {path}")
+    require(ORIGINAL_PACKAGES <= names.keys(), f"缺失包 {ORIGINAL_PACKAGES - names.keys()}")
+    require((REF / "COLCON_IGNORE").is_file(), "参考目录缺少 COLCON_IGNORE")
+    print("ROS packages:", ", ".join(sorted(names)))
+
+
+def check_files(manifest, baseline, archives):
+    expected = {}
+    verified = 0
+    for item in manifest["files"]:
+        rel = item["path"]
+        require(rel not in expected, f"重复清单项 {rel}")
+        expected[rel] = item
+        if baseline or not rel.startswith("src/"):
+            with (ROOT / rel).open("rb") as stream:
+                require(digest(stream) == item["sha256"], f"文件内容有变化 {rel}")
+            verified += 1
+    if baseline:
+        actual = {
+            p.relative_to(ROOT).as_posix() for p in (ROOT / "src").rglob("*")
+            if p.is_file() and not IGNORED.intersection(p.relative_to(ROOT).parts)
+        }
+        delta = actual ^ {p for p in expected if p.startswith("src/")}
+        require(not delta, f"与导入基线文件集合不同 {sorted(delta)}")
+    if archives:
+        for name, checksum in manifest["archives"].items():
+            path = REF / "archives" / name
+            with path.open("rb") as stream:
+                require(digest(stream) == checksum, f"原包摘要不符 {name}")
+            with ZipFile(path) as archive:
+                for record in expected.values():
+                    if record["origin"] == name:
+                        with archive.open(record["member"]) as member:
+                            require(digest(member) == record["sha256"], record["member"])
+            print("Archive OK:", name)
+    print(f"Verified {verified} imported files")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline", action="store_true", help="包括改造前的全量源码")
+    parser.add_argument("--archives", action="store_true", help="比对厂家 ZIP 和导入成员")
+    args = parser.parse_args()
+    check_docs()
+    check_packages()
+    manifest = json.loads((REF / "manifest.json").read_text(encoding="utf-8"))
+    check_files(manifest, args.baseline, args.archives)
+    print("PASS: offline checks only")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError, ET.ParseError, KeyError) as error:
+        sys.exit(f"FAIL: {error}")

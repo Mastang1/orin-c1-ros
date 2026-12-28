@@ -1,0 +1,34 @@
+{
+  "features": [
+    {
+      "id": "harness",
+      "status": "ready",
+      "evidence": "AGENTS.md、docs/INDEX.md、init.sh、tools/check.py"
+    },
+    {
+      "id": "vendor_baseline",
+      "status": "pending",
+      "evidence": "待执行源文件及 ZIP 核验"
+    },
+    {
+      "id": "wsl_build",
+      "status": "unverified",
+      "evidence": "待在 WSL Ubuntu + ROS 2 Humble 中验证"
+    },
+    {
+      "id": "orin_ros_transport",
+      "status": "awaiting_design",
+      "evidence": "原字节及收发流程等价"
+    },
+    {
+      "id": "board_print_and_feedback",
+      "status": "awaiting_design",
+      "evidence": "全量打印、周期反馈、接收确认"
+    },
+    {
+      "id": "local_loop",
+      "status": "pending",
+      "evidence": "待两个独立模拟进程通过闭环验收"
+    }
+  ]
+}
