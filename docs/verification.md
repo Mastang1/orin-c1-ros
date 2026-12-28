@@ -18,6 +18,25 @@
 客户端需单独信任。可在 `/hooks` 核对两项钩子及其来源，不需要启动桌面自动化做验证。
 详情见 [Codex Hooks 官方说明](https://learn.chatgpt.com/docs/hooks)。
 
+## 手册随提交更新
+
+`docs/USER_GUIDE.md` 是给部署人员的主文档。每次更新都要修订受影响的步骤，并说明验证结果。
+新克隆到开发机后，在仓库根目录执行下列命令。若已有其他 Git 钩子，先检查并保留原有逻辑。
+
+```bash
+git config --local core.hooksPath .githooks
+git config --get core.hooksPath
+python3 tools/test_guide.py -v
+```
+
+本仓库的 [pre-commit](../.githooks/pre-commit) 调用 `tools/check.py --staged-guide`。
+`git am` 和自动创建合并提交时也复用此检查。非空更新需要同时暂存手册，删除、只改日期或空白、缺少必要章节都会被拒绝。
+先检查 `git diff --cached`，再执行 `git add docs/USER_GUIDE.md` 并重新提交。只修改工作区文件不够。
+脚本检查暂存版本和章节。命令与本次功能是否一致仍需按手册实测。此 Git 钩子与 Codex 的模型校验相互独立。
+
+Windows 可用 `python` 运行相同测试。若此机器的 Git 因仓库所有者不同而中止，请先核实目录和所有者。
+确认是本仓库后，可在本次 Git 命令中加 `-c safe.directory=C:/tangyapeng/wsl_workspace/_car_wsl_development`，无需全局放行。
+
 ## 目前可执行的检查
 
 进入工作区后选择一条命令。基础检查只依赖 Python 3.10+ 标准库。
@@ -44,22 +63,26 @@ cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development
 bash init.sh build
 ```
 
-该命令只检查依赖和执行构建。若 rosdep 报缺少依赖，在确认环境后运行下面的命令再重新构建。
+该入口在编译前执行 `rosdep check`。未经初始化或依赖未完整安装时会停止。
+原厂基线的直接构建、临时加载依赖和安装路径核对见 [使用手册](USER_GUIDE.md)。
+普通 `colcon build` 和带 `--symlink-install` 的构建都完成安装。当前原厂代码保留串口调用，勿启动硬件节点。
 
-```bash
-source /opt/ros/humble/setup.bash
-rosdep install --from-paths src --ignore-src -y
-```
+## 双板原生构建与传输验收
 
-重新打开终端验证包路径，使用自定义目录时传入与构建时相同的 `R680A_BUILD_ROOT`。
+先核对 [使用手册](USER_GUIDE.md) 的第 5、6 步。每台机器使用同一版本中对应的源码和自己的空构建目录。
+每次交付记录提交 ID、源码清单或摘要、系统版本、`uname -m`、`ROS_DISTRO`、完整命令、输出和安装路径。
+不得复用 WSL 产物、旧安装空间或其他板的私有依赖，不允许在板端改源码或构建文件来通过测试。
 
-```bash
-source "${R680A_BUILD_ROOT:-$HOME/.cache/r680a_wsl_development}/install/setup.bash"
-ros2 pkg prefix turn_on_wheeltec_robot
-ros2 pkg prefix stepper_arm
-```
+| 验收项 | 通过条件 |
+|---|---|
+| Orin NX | 各包完整声明依赖，原生 `colcon build` 后能加载 `install/setup.bash`，包与可执行文件来自本次安装，业务接口与原始帧行为不变 |
+| 主控板 | 从空工作区仅放通信包及必要接口源码，加载已部署的 Humble 与声明依赖。直接 `colcon build` 完成安装，不依赖原厂整车包、串口库、IPC-SHM 或 CM7 |
+| 双向链路 | 两端话题名称、消息类型和 QoS 匹配。对照节点发布与订阅列表，板间只有两个应用话题，分别是下行原始写入和上行原协议反馈。不得额外增加 ACK 话题 |
+| 数据等价 | 逐次比较收发长度、字节和顺序。主控板打印完整帧并在本地确认收到，Orin 原解析链可还原反馈。不得插入确认字节 |
+| 重复部署 | 按手册从新目录重复构建、加载和检查，验证旧版本可以独立恢复。更新手册中的实际路径、启动命令和记录 |
 
-当前代码保留原厂串口调用，构建不启动节点。双端设计确认后再加入模拟入口。
+原厂源码在 WSL 编译成功，仅证明原厂基线可构建。不能由此推断改造后的双端工程已在两块板通过。
+尚未拿到某块板的独立实测证据时，`features.json` 对应板保留待验证状态。
 
 ## 后续闭环验收清单
 

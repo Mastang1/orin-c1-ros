@@ -70,7 +70,43 @@ def check_execution_hooks():
     print("Model and CLI policy fixtures OK (offline)")
 
 
+GUIDE = "docs/USER_GUIDE.md"
+GUIDE_SECTIONS = ("功能与边界", "目录与文档", "构建与安装", "运行与验证", "目标板部署", "回退", "更新记录")
+
+
+def check_guide(body):
+    sections = re.split(r"(?m)^## +", body)[1:]
+    contents = {s.partition("\n")[0].strip(): s.partition("\n")[2].strip() for s in sections}
+    for title in GUIDE_SECTIONS:
+        require(contents.get(title), f"{GUIDE} 缺少非空章节「{title}」")
+
+
+def check_staged_guide():
+    """Inspect the Git index, including partial staging, without touching the worktree."""
+    def git(*args):
+        result = subprocess.run(["git", *args], cwd=ROOT, capture_output=True)
+        if result.returncode:
+            raise ValueError(result.stderr.decode("utf-8", errors="replace").strip())
+        return result.stdout
+
+    diff = ("diff", "--cached", "--no-renames")
+    if not git(*diff, "--name-only", "-z"):
+        return
+    status = git(*diff, "--name-status", "--", GUIDE).split(b"\t", 1)[0]
+    require(status in (b"A", b"M"), f"请同步更新使用手册并执行 git add {GUIDE}")
+    staged = git("show", ":" + GUIDE).decode("utf-8")
+    check_guide(staged)
+    if status == b"M":
+        previous = git("show", "HEAD:" + GUIDE).decode("utf-8")
+        def content(text):
+            return re.sub(r"\d{4}-\d{2}-\d{2}|\s+", "", text)
+
+        require(content(previous) != content(staged),
+                f"请在 {GUIDE} 中说明本次变化，不能只改日期或空白字符")
+
+
 def check_docs():
+    check_guide((ROOT / GUIDE).read_text(encoding="utf-8"))
     docs = [ROOT / "AGENTS.md", ROOT / "progress.md", *sorted((ROOT / "docs").glob("*.md"))]
     for doc in docs:
         body = doc.read_text(encoding="utf-8")
@@ -139,7 +175,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", action="store_true", help="包括改造前的全量源码")
     parser.add_argument("--archives", action="store_true", help="比对厂家 ZIP 和导入成员")
+    parser.add_argument("--staged-guide", action="store_true", help="仅检查暂存的使用手册")
     args = parser.parse_args()
+    if args.staged_guide:
+        check_staged_guide()
+        return
     check_execution_hooks()
     check_docs()
     check_packages()
