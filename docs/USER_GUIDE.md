@@ -33,6 +33,7 @@ bash init.sh loop
 | Orin 开发工作区 | `/home/tangyp/r680a_deploy/orin_ws`，`src` 链接到仓库根 `src/`，共 5 个包 |
 | 主控板开发工作区 | `/home/tangyp/r680a_deploy/board_ws`，`src` 链接到仓库 `board_ws/src/`，只有 `r680a_frame_board` |
 | Orin 适配器 | `src/turn_on_wheeltec_robot/src/ros_frame_port.cpp`。原业务在同目录 `wheeltec_robot.cpp` |
+| Orin 改动核对 | [开发更新对比](ORIN_DEVELOPMENT_DIFF.md)提供彩色目录树、逐行差异和收发样例。核对实际驱动时，先查包前缀，再看启动日志中的 `(no UART)` |
 | 主控板入口与协议 | `board_ws/src/r680a_frame_board/src/` 下的 `main.cpp`、`frame_board.cpp` 和 `frame_codec.cpp` |
 | 开发约束 | `docs/REQUIREMENTS.md`、`AGENTS.md`、`docs/ORIN_DESIGN.md` 第 2、3 节 |
 | 设计与样例 | `docs/BOARD_DESIGN.md` 第 3、4 节，`docs/verification.md` 中的对照方法 |
@@ -239,5 +240,6 @@ done
 
 ## 更新记录
 
+- 2026-12-29　新增 [Orin NX 开发更新对比](ORIN_DEVELOPMENT_DIFF.md)，对照原厂导入版与 ROS 2 改造版。此次仅更新文档，构建、安装和启动步骤不变，无需重新部署。
 - 2026-12-29　实现双端 ROS 2 通信、完整帧打印和模拟反馈。新增 `bash init.sh loop`、源码部署包及虚拟串口对照。说明退出确认、时钟差异与上板限制。
 - 2026-12-28　完成厂家基线导入、需求、双端详细设计、Orin 修改边界检查及提交前手册检查。
