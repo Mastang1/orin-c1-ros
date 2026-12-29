@@ -56,29 +56,68 @@ python3 tools/check.py --staged
 - Git 钩子对暂存区和工作区分别检查，不能通过只暂存合法部分或暂存后恢复文件掩盖业务改动。`python3 tools/check_orin.py --staged` 可单查 Git 暂存区。若 Windows 因所有权拒绝访问，核实后可用上节的单次 Git 选项加 `hook run pre-commit`。
 - `tools/test_orin.py` 在内存验证合法替换、缺项、10 个写入长度、同一行夹带逻辑、阈值、回调、积分、校验、超时、其他包与清单。`tools/test_guide.py` 在隔离 Git 仓库实际测试手册及两种越界提交。测试不向正式源码写入内容。
 
-**本轮证据**　Windows 与 WSL 离线检查通过。WSL 使用原厂目标已有编译参数，在临时副本套用设计的替换，分别对驱动与 Humble 接口示例执行 `g++ -fsyntax-only`。编译器实际默认 C++17，两项通过。驱动第 895、898 行保留原有窄化警告。强制 C++14 会因本机 Humble 头文件所需的 `std::is_same_v` 等特性失败。未链接新实现、未启动节点，也未做双板验证。
+## 2026-12-29 实测与复现
 
-## 目前可执行的检查
+WSL Ubuntu 22.04.5 x86_64、ROS 2 Humble、`rclcpp 16.0.21`、`rmw_fastrtps_cpp 6.2.10`。测试域 68 仅本机可见。默认话题的手工测试另用空闲域 93。两个开发工作区和两份独立源码包均在 WSL 完成编译、安装和运行。没有连接真实设备。
 
-进入工作区后选择一条命令。基础检查只依赖 Python 3.10+ 标准库。
+| 检查 | 结果 |
+|---|---|
+| 原厂基准 | 修改前核对 2 个厂家 ZIP、61 个源码树文件及 4 个参考文件。改造后 `check_orin.py` 只接受指定的四处字面替换和两个新文件，10 处写入仍在原位 |
+| 构建与安装 | Orin 5 个包，板端 1 个包。部署包均仅含 `src/`，解包后与正式源码逐文件比对，空目录分别执行 `colcon build` 成功 |
+| 主控板单元测试 | 4 个编码解码与 2 个节点测试全部通过。`colcon test-result` 还会统计两个 CTest 项，显示共 8 项 |
+| 原厂实际写入 | 从 `a25ef67` 重新构建驱动，用 Linux PTY 代替设备。`strace` 在伪终端记录 19 次 `write`，每次 11 字节并返回 11。共 209 字节。以系统调用确定边界 |
+| 双进程对照 | 同样输入，ROS 2 下行 19 条，主控板确认 19 条。逐帧对齐全部 209 字节、次序和长度，无多发、漏发、错序或字节差异。另验证重复速度、过滤机械臂和非法 RGB |
+| 上行回放 | 半帧等待超过 2 秒，期间原回调处理安全双写，恢复后接续。空消息不推进解析，坏 BCC 不生成里程计。连发 19、8、24、24 字节帧，测距 1.25 m、充电标志、负速度及零速均正确。第 12 个有效底盘帧出现首条电压。回放共 4 条下行，含 2 条退出帧 |
+| 默认话题 | 手工 `ros2 run` 查询两方向均 1 个发布者、1 个订阅者，均为 Reliable、Volatile。`/cmd_vel` 发 X 速度 0.25 m/s，`/odom` 反馈 0.25，电压 24 V。零速、机械臂与退出停车、收臂均逐条收到，两端返回 0 |
+| 运行时钟 | 部署包一轮观察 159 条上行。`CLOCK_MONOTONIC_RAW` 为 50.02 Hz，中位 19.99 ms，最大 20.67 ms。`CLOCK_MONOTONIC` 为 45.47 Hz，中位 21.99 ms，最大 22.74 ms。测试端记录的是观察间隔，不代表实时性保证 |
+
+**限制**　WSL 构建中可见时钟偏移警告，以及厂商 serial 库和退出收臂第 895、898 行的原有转换警告。原厂 `wheeltec_robot.h:203` 注释末尾保留一个空格，`git diff --check` 会提示该行。边界检查要求保留该处原始字节。若 Ctrl+C 恰好发生在读等待，原控制循环末尾还会调用 `spin_some`，偶尔记录已关闭的 ROS 上下文。原厂 PTY 测试同样复现。保留其实现，另查实际两条尾帧和退出码。
+
+本机跨进程 DDS 确认曾在 2 秒内未完成，而主控板已完整收到帧。独立探测观察到约 2.9 秒的确认等待，通信关闭改为最多等待 4 秒，复测成功。原 2000 ms 读取超时不变。无对端、网络断开或强制结束均不保证交付。默认上行频率不决定下行发送时机。
+
+### 重跑检查
 
 ```bash
 cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development
 bash init.sh
-bash init.sh baseline
-bash init.sh archives
+python3 tools/test_orin.py -v
+python3 tools/test_guide.py -v
+bash init.sh loop
 ```
 
-- 默认检查文档索引、包名、依赖边界、资料指纹和功能状态。Orin 只允许上节定义的通信替换。
-- `baseline` 追加核对首批导入源码的文件集合和全部字节，适合首次接手时确认基线。
-- `archives` 追加核对两个本地原包及所选成员。只从 Git 获取项目时，可由资料来源目录补入两份原包。
-- Windows 直接运行 `python tools/check.py --baseline --archives` 也能完成离线验收。
+改造版若有两个本地原包，可单独运行 `python3 tools/check.py --archives` 核对原包。`bash init.sh baseline` 与 `bash init.sh archives` 包含原厂源码全量相等检查，只用于未改造的导入状态。不要为使这两条命令成功改写任何基线。
+
+### 与原厂虚拟串口逐次对照
+
+先完成使用手册中的双端安装。需要 `strace` 和仓库中的 `a25ef67`。以下只在没有实车控制器的隔离 WSL 环境中使用。脚本使用新建的 `/dev/pts/*` 虚拟串口、独立进程话题名和原厂程序路径。原厂程序由脚本自动启动和停止，不手工运行原厂驱动。
+
+```bash
+cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development
+source /opt/ros/humble/setup.bash
+vendor_ws=$(mktemp -d /tmp/r680a-vendor.XXXXXXXX)
+git archive a25ef67 src | tar -x -C "$vendor_ws"
+(
+  cd "$vendor_ws" || exit 1
+  dep="$HOME/r680a_deploy/deps/opt/ros/humble"
+  if [ -d "$dep" ]; then
+    export CMAKE_PREFIX_PATH="$dep${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
+  fi
+  export MAKEFLAGS=-j2
+  colcon build --packages-up-to turn_on_wheeltec_robot --parallel-workers 2
+)
+source "$HOME/r680a_deploy/orin_ws/install/setup.bash"
+source "$HOME/r680a_deploy/board_ws/install/setup.bash"
+export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
+python3 tools/verify_loop.py --vendor "$vendor_ws/install/turn_on_wheeltec_robot/lib/turn_on_wheeltec_robot/wheeltec_robot_node"
+```
+
+在脚本输出的日志目录中核对 `serial.trace`、`vendor.hex`、`loop.hex`、`board.log` 与 `replay.hex`。`*.tsv` 包含观察时刻、事件和原始值，可比对触发顺序、延迟和间隔。`vendor.hex` 与 `loop.hex` 应逐字节相同。厂商对照跑的是同一组业务输入，反馈源为虚拟静止帧，双端闭环另按实际速度回传。本次没有验证双板网络、拥塞丢包、异常掉电和真实执行机构。
 
 ## 构建与双板验收
 
 按[使用与部署手册](USER_GUIDE.md)验证 WSL 和两块目标板。每端记录提交、源码清单、系统版本、`uname -m`、`ROS_DISTRO`、构建命令、安装前缀和可执行文件。
 使用同一版本中本端的源码独立执行 `colcon build`。检查新终端加载本端安装环境后的包路径，排除旧工作区、手工修改或其他平台产物。
-联调时核对两个方向的发布、订阅关系、消息类型和 QoS。只验证 WSL 原厂工程时，两块板仍标记为待验证。
+联调时核对两个方向的发布、订阅关系、消息类型和 QoS。只验证 WSL 时，两块板仍标记为待验证。
 
 ## 原厂收发位置
 
@@ -99,7 +138,7 @@ bash init.sh archives
 
 ## 通信替换的验收用例
 
-以下是待执行的用例。基准为 `a25ef67`，测试只用隔离的虚拟串口、模拟端和录制数据。不得启动真车节点。
+以下是验收条件，具体已验证范围见上表。基准为 `a25ef67`，测试只用隔离的虚拟串口、模拟端和录制数据。不得启动真车节点。
 
 1. **录制。** 使用相同初值、业务输入与反馈时序。在测试端按实际调用记录原写入点、触发次序、相对时间、长度和全部字节。虚拟串口可能拆分或合并读取，不能用对端 read 次数代替原 write 次数。
 2. **回放。** 对齐原业务事件、回调和写入点，再对照下行发布记录及主控板收帧日志。上行对照注入数据、逐次 read 返回字节及原业务输出。测试编号和时间只写入测试日志。

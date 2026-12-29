@@ -1,6 +1,9 @@
 /build/
 /install/
 /log/
+/board_ws/build/
+/board_ws/install/
+/board_ws/log/
 __pycache__/
 *.py[cod]
 .pytest_cache/

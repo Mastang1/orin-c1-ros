@@ -510,7 +510,7 @@ bool turn_on_robot::Get_Sensor_Data()
   uint8_t check=0,check2=0,check3=0, error=1,error2=1,error3=1,Receive_Data_Pr[1]; //Temporary variable to save the data of the lower machine //临时变量，保存下位机数据
   static int count,count2,count3; //Static variable for counting //静态变量，用于计数
   static uint8_t Last_Receive;
-  Stm32_Serial.read(Receive_Data_Pr,sizeof(Receive_Data_Pr)); //Read the data sent by the lower computer through the serial port //通过串口读取下位机发送过来的数据
+  if (Stm32_Serial.read(Receive_Data_Pr,sizeof(Receive_Data_Pr)) != 1) return false; //Read the data sent by the lower computer through the serial port //通过串口读取下位机发送过来的数据
 
   Receive_Data.rx[count] = Receive_Data_Pr[0]; //Fill the array with serial data //串口数据填入数组
   Receive_AutoCharge_Data.rx[count3] = Receive_Data_Pr[0];

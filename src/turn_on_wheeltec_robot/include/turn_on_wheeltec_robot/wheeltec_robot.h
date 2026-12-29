@@ -18,7 +18,7 @@
       
 #include <sys/types.h>
 
-#include <serial/serial.h>
+#include "turn_on_wheeltec_robot/ros_frame_port.hpp"
 
 
 #include <tf2_ros/transform_broadcaster.h>
@@ -200,7 +200,7 @@ class turn_on_robot : public rclcpp::Node
 		turn_on_robot();  //Constructor //构造函数
 		~turn_on_robot(); //Destructor //析构函数
 		void Control();   //Loop control code //循环控制代码
-		serial::Serial Stm32_Serial; //Declare a serial object //声明串口对象 
+		r680a::RosFramePort Stm32_Serial; //Declare a serial object //声明串口对象 
 	private:
 		//ros::NodeHandle n;           //Create a ROS node handle //创建ROS节点句柄
 		rclcpp::Time _Now, _Last_Time;  //Time dependent, used for integration to find displacement (mileage) //时间相关，用于积分求位移(里程)

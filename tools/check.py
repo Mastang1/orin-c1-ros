@@ -124,12 +124,19 @@ def check_docs():
 
 def check_packages():
     names = {}
-    for path in sorted((ROOT / "src").rglob("*")):
+    board = ROOT / "board_ws/src"
+    for path in sorted(p for tree in (ROOT / "src", board) for p in tree.rglob("*")):
         if not path.is_file() or IGNORED.intersection(path.relative_to(ROOT).parts):
             continue
         if path.name == "package.xml":
-            name = ET.parse(path).findtext("name")
+            package = ET.parse(path).getroot()
+            name = package.findtext("name")
             require(name and name not in names, f"包名重复或为空 {path}")
+            if board in path.parents:
+                require(name == "r680a_frame_board", f"主控板只接受独立帧包 {path}")
+                deps = {e.text for e in package if e.tag.endswith("depend")}
+                require({"rclcpp", "std_msgs"} <= deps and not ORIGINAL_PACKAGES.intersection(deps),
+                        f"主控板包缺少 ROS 2 依赖或引入整车依赖 {path}")
             names[name] = path
         if path.name in ("package.xml", "CMakeLists.txt") or path.suffix in (
             ".cpp", ".cc", ".h", ".hpp", ".py", ".cmake",
@@ -137,6 +144,8 @@ def check_packages():
             body = path.read_text(encoding="utf-8-sig", errors="replace")
             require(not IPC_DEPENDENCY.search(body), f"检测到 IPC-SHM 依赖 {path}")
     require(ORIGINAL_PACKAGES <= names.keys(), f"缺失包 {ORIGINAL_PACKAGES - names.keys()}")
+    require(names.get("r680a_frame_board") == board / "r680a_frame_board/package.xml",
+            "主控板包位置错误或缺失")
     require((REF / "COLCON_IGNORE").is_file(), "参考目录缺少 COLCON_IGNORE")
     print("ROS packages:", ", ".join(sorted(names)))
 

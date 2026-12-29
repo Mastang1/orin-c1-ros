@@ -22,18 +22,18 @@
     },
     {
       "id": "wsl_build",
-      "status": "vendor_baseline_verified",
-      "evidence": "WSL Ubuntu 22.04.5 x86_64 临时加载 nav2_msgs，5 个原厂包普通构建和符号链接安装通过。系统缺包且 rosdep 未初始化，未验证改造版。"
+      "status": "verified",
+      "evidence": "WSL Ubuntu 22.04.5 x86_64 + Humble。两端 5+1 包从开发目录和独立源码包分别构建成功。Orin 通过本地 CMAKE_PREFIX_PATH 加载 nav2_msgs。"
     },
     {
       "id": "frame_transport_requirements",
       "status": "recorded",
-      "evidence": "docs/REQUIREMENTS.md 记录两端需求和设计默认值。docs/verification.md 对照原厂 10 处写入和逐字节读取点，尚未进行双端实测。"
+      "evidence": "docs/REQUIREMENTS.md 及 docs/verification.md 覆盖原厂 10 处写入、逐字节读取点和 WSL 闭环。"
     },
     {
       "id": "transport_design",
-      "status": "documented",
-      "evidence": "docs/ORIN_DESIGN.md 和 docs/BOARD_DESIGN.md。WSL 临时副本的接口语法检查通过，未链接、未运行。"
+      "status": "implemented",
+      "evidence": "docs/ORIN_DESIGN.md 和 docs/BOARD_DESIGN.md 已同步实现路径、退出等待与实测状态。"
     },
     {
       "id": "orin_source_boundary",
@@ -42,18 +42,18 @@
     },
     {
       "id": "orin_ros_transport",
-      "status": "awaiting_approval",
-      "evidence": "待实现，只替换串口适配层。第 513 行只检查实际读取长度，全部 10 处写入保持原样。"
+      "status": "wsl_verified",
+      "evidence": "ros_frame_port.cpp 实现同进程独立通信上下文，保留所有原写入点，513 行只检查读取长度，超时恢复及退出已验证。"
     },
     {
       "id": "board_print_and_feedback",
-      "status": "awaiting_approval",
-      "evidence": "待实现，从零创建主控板 Humble 独立工程。仅两个板间帧话题，原始帧透传、完整打印、周期模拟反馈和本地日志确认。"
+      "status": "wsl_verified",
+      "evidence": "board_ws/src/r680a_frame_board 独立包。6 个 GoogleTest 通过，完整写入日志与定时底盘反馈均由 WSL 双端复核。"
     },
     {
       "id": "local_loop",
-      "status": "pending",
-      "evidence": "待两个独立模拟进程通过闭环验收"
+      "status": "verified",
+      "evidence": "tools/verify_loop.py 覆盖虚拟串口对照 19 次、超时及多帧回放 4 次写入。手工 ros2 run 验证默认话题、速度、电压与尾帧。"
     },
     {
       "id": "orin_nx_native_build",

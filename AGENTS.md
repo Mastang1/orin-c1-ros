@@ -20,18 +20,19 @@
 
 ## 快速开始
 
-在本仓库根目录执行。第一条只需 Python 3.10+，第三条需要已安装的 ROS 2 Humble 和 colcon。
+在本仓库根目录执行。基础检查只需 Python 3.10+。闭环需要 WSL Ubuntu、Humble、colcon 及两端依赖。
 
 ```bash
 python3 tools/check.py
-bash init.sh baseline
-bash init.sh build
+python3 tools/test_orin.py -v
+bash init.sh loop
 ```
 
 ## 工作区
 
 - `src/turn_on_wheeltec_robot/` 是底盘驱动，优先定位 `src/wheeltec_robot.cpp`。
 - `src/wheeltec_robot_msg/` 是原车消息定义。
+- `board_ws/src/r680a_frame_board/` 是独立模拟主控板。WSL 构建根目录为 `~/r680a_deploy/`，分为 `orin_ws/` 和 `board_ws/`。
 - `src/depend/` 保存厂商随包提供的串口库与 Ackermann 消息。
 - `src/stepper_arm/` 是原厂机械臂应用，可用来核对上层指令。
 - `references/` 保存交付物、摘取说明和校验清单，colcon 跳过此目录。
@@ -42,7 +43,7 @@ bash init.sh build
 1. 先查 [文档索引](docs/INDEX.md)，每次只读一份与任务相关的文档。大文件先查目录，再查行号。
 2. 参考资料来自 `C:\Users\tangyp\Documents\Codex\2026-12-28\new-chat-3\work` 中的厂家交付副本。
    以 20261210 两个 Orin ZIP 为准。早期手工复制的 `_car/src` 不作为依据。
-3. 双端节点尚未实现。等待用户确认进入实现阶段。需求调整直接更新需求文件，未确认的技术选项单独标明。
+3. 用户已确认进入实现阶段。双端已在 WSL 模拟闭环验证。禁止把模拟结果当成上板验证。需求调整直接更新需求文件，未确认的技术选项单独标明。
 4. 只替换通信边界。原事件、周期和条件控制发送。每次原 `write` 都在同一调用内发布一条下行消息，禁止另设发送定时器、合并、补发或去重。保持业务话题、类型、单位、组帧、校验和解析流程。
 5. 每次原始写入的长度、每个字节和先后次序都属于兼容性要求。发现异常先记录并复现。
 6. 上行数据按序还原为字节流，原读取点逐字节消费。不得在订阅回调中另行解析或发布业务结果。模拟反馈周期只控制模拟数据源。

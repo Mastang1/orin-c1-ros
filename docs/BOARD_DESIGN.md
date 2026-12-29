@@ -1,12 +1,14 @@
 # R680A 详细设计 · 主控板 ROS 2 帧收发与模拟反馈
 
-**交付状态**　独立工程的详细设计，尚未创建可运行节点。主控板已经部署 ROS 2 Humble。WSL 和板端使用同一份主控板源码，在各自的干净工作区编译安装。
+**交付状态**　2026-12-29 主控板独立包和 6 个 GoogleTest 用例已在 WSL Humble 编译运行，两个进程通过闭环对照。主控板目标硬件尚未实测。
+
+**实现索引**　`src/frame_board.cpp` 第 122 行接收，第 134 行周期反馈。`src/frame_codec.cpp` 第 33 行识别指令，第 80 行编码底盘反馈。路径相对于 `board_ws/src/r680a_frame_board/`。
 
 **本端只做三件事**　按到达顺序接收并打印全部指令字节，提取合规速度作为模拟状态，按固定周期发出底盘反馈。机械臂等指令仅在本地记录收到。实际位置积分、原业务发布都留在 Orin。
 
 ## 1. 边界与对应位置
 
-这是从零建立的工程。没有旧主控板串口文件需要修改，以下用计划新增的文件和函数定位。表中行号全部指向可核对的 **Orin 厂家调用点**，基线 `a25ef67`，相对路径为 `src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp`。
+这是从零建立的工程。没有旧主控板串口文件需要修改，以下用实际文件和函数定位。表中行号全部指向可核对的 **Orin 厂家调用点**，基线 `a25ef67`，相对路径为 `src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp`。
 
 | 原通信行为 | Orin 对应位置 | 主控板的实现位置与职责 |
 |---|---|---|
@@ -20,11 +22,11 @@
 
 ## 2. 工程和 ROS 2 接口
 
-仓库规划路径为 `board_ws/src/r680a_frame_board/`。不放入受保护的 Orin 根 `src/`，不得依赖另一端的工作区。下表均为该新包内的相对路径。
+仓库路径为 `board_ws/src/r680a_frame_board/`。不放入受保护的 Orin 根 `src/`，不得依赖另一端的工作区。下表均为该新包内的相对路径。
 
 | 新建文件 | 应实现的内容 |
 |---|---|
-| `package.xml` | 包名 `r680a_frame_board`，`ament_cmake` 构建类型，声明 `rclcpp`、`std_msgs` 及实际测试依赖 |
+| `package.xml` | 包名 `r680a_frame_board`，`ament_cmake` 构建类型，声明 `rclcpp`、`rcl_interfaces`、`std_msgs` 和测试依赖 `ament_cmake_gtest` |
 | `CMakeLists.txt` | 生成 `frame_board_node`，使用 C++17，显式列源文件、包含目录和依赖。安装到 `lib/r680a_frame_board`，调用 `ament_package()` |
 | `include/r680a_frame_board/frame_board.hpp` | `FrameBoard` 的订阅、发布、定时器、三项速度、帧计数和日志接口 |
 | `src/main.cpp` | `rclcpp::init`，构造节点，单线程 `spin`，有序停止和 `shutdown`。配置错误以非零退出 |
@@ -122,9 +124,9 @@ Z = -0.50 反馈   7B 00 00 00 00 00 FE 0C 00 00 00 00 40 00 00 00 00 00 00 00 5
 
 速度示例均假设回充与安全标志为 0。安全示例假设新建实例首次写入。转向例中 `FE 0C` 解码为 -500。机械臂输入 `[0.5,0,0,0]` 在全新实例中预期 `AA 01 F4 00 00 00 00 00 5F BB 00`，若前一帧为普通速度，仅最后的 `00` 变成 `7D`。在任一场景原值重复且未触发写入时，日志也不得多出下行。
 
-## 5. 实现后的构建与联调
+## 5. 构建与联调
 
-**现在不要启动。** 以下是交付后的步骤。将仓库 `board_ws/src/` 的内容放入干净的 `$HOME/r680a_deploy/board_ws/src/`，使用本板或 WSL 已部署的 Humble。禁止从 Orin 或 WSL 复制其他平台的构建产物。
+**仅用于隔离模拟。** 将仓库 `board_ws/src/` 的内容放入干净的 `$HOME/r680a_deploy/board_ws/src/`，使用本板或 WSL 已部署的 Humble。禁止从 Orin 或 WSL 复制其他平台的构建产物。
 
 ```bash
 cd "$HOME/r680a_deploy/board_ws"
