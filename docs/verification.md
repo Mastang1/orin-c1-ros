@@ -99,9 +99,22 @@ WSL Ubuntu 22.04.5 x86_64、ROS 2 Humble、`rclcpp 16.0.21`、`rmw_fastrtps_cpp 
 
 本机跨进程 DDS 确认曾在 2 秒内未完成，而主控板已完整收到帧。独立探测观察到约 2.9 秒的确认等待，通信关闭改为最多等待 4 秒，复测成功。原 2000 ms 读取超时不变。无对端、网络断开或强制结束均不保证交付。默认上行频率不决定下行发送时机。
 
-### 2026-12-30 共享目录复核
+### 2026-12-30 共享目录复核（更名前的记录）
 
 从共享仓库根运行 `bash init.sh loop`。`ros2 pkg prefix` 确认 5 个 Orin 包均从 `orin_ws/install/` 加载，主控板包从 `board_ws/install/` 加载。CMake 在仓库内 `.wsl/deps/` 找到本机的 `nav2_msgs`。本次使用本机隔离域 86，主控板测试汇总 8 项、0 错误、0 失败。正常闭环记录 19 次写入，分段和超时等回放记录 4 次写入，两次均收到停车和收臂帧。各次日志以终端打印的 `log/loop-*/` 路径为准。仍有时钟偏移和原厂转换警告。此次只验证 WSL，不含新的原厂 PTY 对照和实板运行。
+
+### 2026-12-30 控制器命名迁移回归
+
+WSL Ubuntu 22.04 x86_64、Humble，全部使用 `ROS_LOCALHOST_ONLY=1`。下表的日志均位于本机共享仓库的 `log/`，不随源码提交。旧控制端构建目录保存在 `.wsl/previous-board/`，新控制器从干净的 `controller_ws/src/` 构建。
+
+| 运行方式 | 结果 | 本机日志 |
+|---|---|---|
+| 域 96，`bash init.sh loop` | 控制端 1 包、Orin 5 包成功。控制端测试汇总 8 项，0 错误、0 失败、0 跳过。重映射后的闭环 19 次写入、回放 4 次，176 帧反馈，原始单调时钟 50.01 Hz | `loop-d52q09q1/` |
+| 域 94，`python3 tools/verify_loop.py --default-topics` | 下行 `/controller/in/command_frame` 由 `r680a_frame_port` 发布，`controller_gateway` 订阅。上行 `/controller/out/feedback_frame` 方向相反。两个话题的类型均为 `std_msgs/msg/UInt8MultiArray`。175 帧反馈，原始单调时钟 50.00 Hz，普通单调时钟 45.45 Hz | `loop-xj1fy974/` |
+| 域 95，`--vendor` | 从 `a25ef67` 导出并核实 61 个原厂文件，重编译原驱动。虚拟串口 19 次写入、ROS 2 消息和控制器 RX 日志逐帧一致，共 209 字节。两种闭环模式的 `loop.hex` 也与 `vendor.hex` 完全一致 | `loop-juqfhdfa/` |
+| 域 97，控制器单独运行 | 直接发布直行、停止、机械臂和 3 字节非法帧。依次打印 250、0、机械臂收帧确认、长度错误拒收 | `controller-rx-_km0srh4/controller.log` |
+
+初次构建可见 WSL 时钟偏移警告，重新构建通过。原厂虚拟串口和改造驱动在收到退出信号后都出现过上下文已关闭的错误日志。两者均依次写出停车、收臂帧并以 0 退出。模拟闭环没有连接实车、CM7 或 IPC-SHM。默认话题的验收步骤见[使用手册](USER_GUIDE.md)。
 
 ### 重跑检查
 
@@ -141,12 +154,12 @@ tar -xf .wsl/packages/vendor-a25ef67.tar -C "$vendor_ws"
   colcon build --packages-up-to turn_on_wheeltec_robot --parallel-workers 2
 )
 source orin_ws/install/setup.bash
-source board_ws/install/setup.bash
+source controller_ws/install/setup.bash
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
 python3 tools/verify_loop.py --vendor "$vendor_ws/install/turn_on_wheeltec_robot/lib/turn_on_wheeltec_robot/wheeltec_robot_node"
 ```
 
-在脚本输出的日志目录中核对 `serial.trace`、`vendor.hex`、`loop.hex`、`board.log` 与 `replay.hex`。`*.tsv` 包含观察时刻、事件和原始值，可比对触发顺序、延迟和间隔。`vendor.hex` 与 `loop.hex` 应逐字节相同。厂商对照跑的是同一组业务输入，反馈源为虚拟静止帧，双端闭环另按实际速度回传。本次没有验证双板网络、拥塞丢包、异常掉电和真实执行机构。
+在脚本输出的日志目录中核对 `serial.trace`、`vendor.hex`、`loop.hex`、`controller.log` 与 `replay.hex`。`*.tsv` 包含观察时刻、事件和原始值，可比对触发顺序、延迟和间隔。`vendor.hex` 与 `loop.hex` 应逐字节相同。厂商对照跑的是同一组业务输入，反馈源为虚拟静止帧，双端闭环另按实际速度回传。本次没有验证双板网络、拥塞丢包、异常掉电和真实执行机构。
 
 ## 构建与双板验收
 

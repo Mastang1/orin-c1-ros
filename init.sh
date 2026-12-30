@@ -36,7 +36,7 @@ export ROS_LOG_DIR="$root/log/ros"
 mkdir -p "$ROS_LOG_DIR"
 
 # Both workspaces are real subdirectories of this checkout. Never create source links.
-for side in board orin; do
+for side in controller orin; do
     (
         cd "$root/${side}_ws"
         if [[ "$side" == orin && -d "$root/.wsl/deps/opt/ros/humble" ]]; then
@@ -44,7 +44,7 @@ for side in board orin; do
             export CMAKE_PREFIX_PATH="$dep${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
         fi
         colcon build --base-paths src --parallel-workers 2
-        if [[ "$side" == board && "$1" == loop ]]; then
+        if [[ "$side" == controller && "$1" == loop ]]; then
             colcon test --return-code-on-test-failure
             colcon test-result --verbose
         fi
@@ -53,6 +53,6 @@ done
 
 if [[ "$1" == loop ]]; then
     source "$root/orin_ws/install/setup.bash"
-    source "$root/board_ws/install/setup.bash"
+    source "$root/controller_ws/install/setup.bash"
     exec "$py" tools/verify_loop.py
 fi

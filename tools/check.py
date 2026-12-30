@@ -126,16 +126,16 @@ def check_docs():
 
 def check_packages():
     names = {}
-    board = ROOT / "board_ws/src"
+    controller = ROOT / "controller_ws/src"
     for local in (ROOT / "log", ROOT / ".wsl", ROOT / ".wsl/deps"):
         require_plain(local)
-    for workspace in (board.parent, (ROOT / ORIN_SRC).parent):
+    for workspace in (controller.parent, (ROOT / ORIN_SRC).parent):
         require_plain(workspace)
         require_plain(workspace / "src")
         require((workspace / "src").is_dir(), f"缺少本地源码 {workspace}/src")
         for output in ("build", "install", "log"):
             require_plain(workspace / output)
-    for path in sorted(p for tree in (ROOT / ORIN_SRC, board) for p in tree.rglob("*")):
+    for path in sorted(p for tree in (ROOT / ORIN_SRC, controller) for p in tree.rglob("*")):
         # Windows cannot stat WSL links such as log/latest in ignored output.
         if IGNORED.intersection(path.relative_to(ROOT).parts) or not path.is_file():
             continue
@@ -143,8 +143,8 @@ def check_packages():
             package = ET.parse(path).getroot()
             name = package.findtext("name")
             require(name and name not in names, f"包名重复或为空 {path}")
-            if board in path.parents:
-                require(name == "r680a_frame_board", f"主控板只接受独立帧包 {path}")
+            if controller in path.parents:
+                require(name == "controller_gateway", f"主控板只接受独立帧包 {path}")
                 deps = {e.text for e in package if e.tag.endswith("depend")}
                 require({"rclcpp", "std_msgs"} <= deps and not ORIGINAL_PACKAGES.intersection(deps),
                         f"主控板包缺少 ROS 2 依赖或引入整车依赖 {path}")
@@ -155,7 +155,7 @@ def check_packages():
             body = path.read_text(encoding="utf-8-sig", errors="replace")
             require(not IPC_DEPENDENCY.search(body), f"检测到 IPC-SHM 依赖 {path}")
     require(ORIGINAL_PACKAGES <= names.keys(), f"缺失包 {ORIGINAL_PACKAGES - names.keys()}")
-    require(names.get("r680a_frame_board") == board / "r680a_frame_board/package.xml",
+    require(names.get("controller_gateway") == controller / "controller_gateway/package.xml",
             "主控板包位置错误或缺失")
     require((REF / "COLCON_IGNORE").is_file(), "参考目录缺少 COLCON_IGNORE")
     print("ROS packages:", ", ".join(sorted(names)))

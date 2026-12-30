@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated R680A Humble integration tests. No physical devices or global commands."""
+"""Local R680A Humble integration tests. Business topics are always isolated."""
 
 import argparse
 import os
@@ -29,7 +29,9 @@ from check_orin import ROOT, verify, working_files
 
 DRIVER = "turn_on_wheeltec_robot"
 ROBOT = "wheeltec_robot_node"
-BOARD = "r680a_frame_board"
+GATEWAY = "controller_gateway"
+COMMAND_TOPIC = "/controller/in/command_frame"
+FEEDBACK_TOPIC = "/controller/out/feedback_frame"
 INPUTS = {"cmd_vel": Twist, "arm_cmd": Float32MultiArray, "set_rgb_color": Frame,
           "robot_recharge_flag": Int8, "chassis_security": Int8, "lift_column_height": UInt16}
 OUTPUTS = {"odom": Odometry, "imu/data_raw": Imu, "PowerVoltage": Float32,
@@ -69,7 +71,7 @@ def stop_process(proc):
 class Trial:
     """A fresh ROS graph prefix per trial. The vendor executable only sees a new PTY."""
 
-    def __init__(self, stack, logs, mode, vendor):
+    def __init__(self, stack, logs, mode, vendor, default_topics):
         self.mode = mode
         self.stack = stack
         self.logs = logs
@@ -91,8 +93,19 @@ class Trial:
         self.master = None
         self.last_feed = 0
         self.stream = bytearray()
-        self.env = dict(os.environ, R680A_FRAME_TX=self.namespace + "tx",
-                        R680A_FRAME_RX=self.namespace + "rx")
+        self.env = os.environ.copy()
+        if mode == "loop" and default_topics:
+            # Only a deliberate test on an unused local domain can use the real names.
+            self.pump(1.0)
+            if self.node.get_node_names_and_namespaces() != [(self.node.get_name(), "/")]:
+                raise RuntimeError("Default-topic test requires an empty local ROS domain")
+            command, feedback_topic = COMMAND_TOPIC, FEEDBACK_TOPIC
+            self.env.pop("R680A_FRAME_TX", None)
+            self.env.pop("R680A_FRAME_RX", None)
+        else:
+            command = self.namespace + "command_frame"
+            feedback_topic = self.namespace + "feedback_frame"
+            self.env.update(R680A_FRAME_TX=command, R680A_FRAME_RX=feedback_topic)
         args = [str(binary(DRIVER, ROBOT)), "--ros-args"]
         if mode == "vendor":
             self.master, slave = os.openpty()
@@ -105,13 +118,14 @@ class Trial:
                     "-o", str(logs / "serial.trace"), str(vendor), "--ros-args",
                     "-p", f"usart_port_name:={self.pty}"]
         else:
-            self.node.create_subscription(Frame, self.namespace + "tx", self.receive, QOS)
+            self.node.create_subscription(Frame, command, self.receive, QOS)
             if mode == "loop":
-                self.node.create_subscription(Frame, self.namespace + "rx", self.observe, QOS)
-                self.board = self.launch("board", [str(binary(BOARD, "frame_board_node"))])
+                self.node.create_subscription(Frame, feedback_topic, self.observe, QOS)
+                executable = binary(GATEWAY, "controller_gateway_node")
+                self.gateway = self.launch("controller", [str(executable)])
                 self.wait(lambda: len(self.up) >= 3, "initial stationary feedback")
             else:
-                self.source = self.node.create_publisher(Frame, self.namespace + "rx", QOS)
+                self.source = self.node.create_publisher(Frame, feedback_topic, QOS)
         for name in (*INPUTS, *OUTPUTS):
             args.extend(["-r", f"/{name}:={self.namespace}{name}"])
         self.driver = self.launch(mode, args)
@@ -123,6 +137,17 @@ class Trial:
             self.wait(lambda: len(self.events["odom"]) >= 5, "initial odometry")
         self.pump(0.2)
         assert not self.frames, "unsolicited command"
+        if mode == "loop":
+            for topic, sender, receiver in ((command, "r680a_frame_port", GATEWAY),
+                                            (feedback_topic, GATEWAY, "r680a_frame_port")):
+                pubs = self.node.get_publishers_info_by_topic(topic)
+                subs = self.node.get_subscriptions_info_by_topic(topic)
+                peers = [s for s in subs if s.node_name != self.node.get_name()]
+                assert [p.node_name for p in pubs] == [sender], (topic, pubs)
+                assert [s.node_name for s in peers] == [receiver], (topic, peers)
+                assert all(e.node_namespace == "/" and e.topic_type == "std_msgs/msg/UInt8MultiArray"
+                           for e in pubs + peers), topic
+                print(f"{topic}: {sender} -> {receiver} OK")
 
     def launch(self, name, args):
         log = self.stack.enter_context((self.logs / (name + ".log")).open("wb"))
@@ -276,9 +301,9 @@ class Trial:
         assert self.driver.returncode == 0, self.driver.returncode
         assert self.frames[before:] == [STOP, FOLD], self.frames[before:]
         if self.mode == "loop":
-            stop_process(self.board)
-            assert self.board.returncode == 0
-            log = (self.logs / "board.log").read_text()
+            stop_process(self.gateway)
+            assert self.gateway.returncode == 0
+            log = (self.logs / "controller.log").read_text()
             received = re.findall(r"^RX id=(\d+) len=(\d+) hex=([0-9A-F ]+)$", log, re.M)
             assert [(i, 11, f) for i, f in enumerate(self.frames, 1)] == [
                 (int(i), int(n), bytes.fromhex(s)) for i, n, s in received]
@@ -314,6 +339,8 @@ class Trial:
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--vendor", type=Path, help="Optional clean vendor binary for PTY comparison")
+    parser.add_argument("--default-topics", action="store_true",
+                        help="Check the two default frame topics on an unused local ROS domain")
     args = parser.parse_args()
     if not __debug__ or os.environ.get("ROS_LOCALHOST_ONLY") != "1" or not os.environ.get("ROS_DOMAIN_ID"):
         raise SystemExit("Use unoptimized Python, ROS_LOCALHOST_ONLY=1 and a dedicated ROS_DOMAIN_ID")
@@ -323,7 +350,7 @@ def main():
     if args.vendor and (not args.vendor.is_file() or Path("/dev/wheeltec_controller").exists()
                         or args.vendor.name != ROBOT or b"ROS 2 frame port TX=" in args.vendor.read_bytes()):
         raise SystemExit("Expected a clean vendor executable and no physical controller")
-    for package, side in ((DRIVER, "orin_ws"), (BOARD, "board_ws")):
+    for package, side in ((DRIVER, "orin_ws"), (GATEWAY, "controller_ws")):
         prefix = ROOT / side / "install" / package
         if Path(get_package_prefix(package)).resolve() != prefix:
             raise SystemExit(f"Unexpected {package} install, expected {prefix}")
@@ -337,7 +364,7 @@ def main():
         results = {}
         for mode in (["vendor"] if args.vendor else []) + ["loop", "replay"]:
             with ExitStack() as stack:
-                trial = Trial(stack, logs, mode, args.vendor)
+                trial = Trial(stack, logs, mode, args.vendor, args.default_topics)
                 if mode == "replay":
                     trial.replay()
                 else:
@@ -345,7 +372,7 @@ def main():
                 results[mode] = trial.finish()
         if args.vendor:
             assert results["vendor"] == results["loop"]
-            print("Vendor PTY write calls == ROS 2 messages == board receipts, byte for byte")
+            print("Vendor PTY write calls == ROS 2 messages == controller receipts, byte for byte")
     finally:
         rclpy.shutdown()
 

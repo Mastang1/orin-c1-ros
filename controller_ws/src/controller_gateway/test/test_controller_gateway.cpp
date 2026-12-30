@@ -5,19 +5,19 @@
 #include <string>
 #include <unistd.h>
 
-#include "r680a_frame_board/frame_board.hpp"
+#include "controller_gateway/controller_gateway.hpp"
 
-namespace r680a {
+namespace controller {
 namespace {
 using namespace std::chrono_literals;
 using Frame = std_msgs::msg::UInt8MultiArray;
 
-class BoardTest : public testing::Test {
+class ControllerGatewayTest : public testing::Test {
 protected:
   void SetUp() override
   {
     // Never attach the test publisher to the actual application channels.
-    const std::string base = "/r680a_test_" + std::to_string(getpid());
+    const std::string base = "/controller_test_" + std::to_string(getpid());
     tx = base + "/command";
     rx = base + "/feedback";
     ASSERT_EQ(setenv("R680A_FRAME_TX", tx.c_str(), 1), 0);
@@ -30,21 +30,22 @@ protected:
   std::string rx;
 };
 
-TEST_F(BoardTest, RejectsInvalidRatesAndDuplicateChannels)
+TEST_F(ControllerGatewayTest, RejectsInvalidRatesAndDuplicateChannels)
 {
   for (double hz : {0.0, -1.0, 1.0e-20, 1.0e12}) {
     rclcpp::NodeOptions options;
     options.append_parameter_override("feedback_hz", hz);
-    EXPECT_THROW(std::make_shared<FrameBoard>(options), std::invalid_argument);
+    EXPECT_THROW(std::make_shared<ControllerGateway>(options), std::invalid_argument);
   }
   ASSERT_EQ(setenv("R680A_FRAME_RX", tx.c_str(), 1), 0);
-  EXPECT_THROW(std::make_shared<FrameBoard>(), std::invalid_argument);
+  EXPECT_THROW(std::make_shared<ControllerGateway>(), std::invalid_argument);
 }
 
-TEST_F(BoardTest, PublishesPeriodicStateAndAppliesCommandsInOrder)
+TEST_F(ControllerGatewayTest, PublishesPeriodicStateAndAppliesCommandsInOrder)
 {
-  auto board = std::make_shared<FrameBoard>();
-  auto peer = std::make_shared<rclcpp::Node>("test_frame_board_peer");
+  auto gateway = std::make_shared<ControllerGateway>();
+  EXPECT_STREQ(gateway->get_name(), "controller_gateway");
+  auto peer = std::make_shared<rclcpp::Node>("test_controller_gateway_peer");
   const auto qos = rclcpp::QoS(rclcpp::KeepAll()).reliable().durability_volatile();
   auto commands = peer->create_publisher<Frame>(tx, qos);
   std::vector<Bytes> frames;
@@ -55,7 +56,7 @@ TEST_F(BoardTest, PublishesPeriodicStateAndAppliesCommandsInOrder)
     });
 
   rclcpp::executors::SingleThreadedExecutor executor;
-  executor.add_node(board);
+  executor.add_node(gateway);
   executor.add_node(peer);
   auto until = [&](auto ready) {
       const auto deadline = std::chrono::steady_clock::now() + 3s;
@@ -88,10 +89,10 @@ TEST_F(BoardTest, PublishesPeriodicStateAndAppliesCommandsInOrder)
   send(forward);
   send(stop);
   ASSERT_TRUE(until([&] {return frames.back() == encode_feedback({});}));
-  board->stop();
-  board->stop();
+  gateway->stop();
+  gateway->stop();
   ASSERT_TRUE(until([&] {return feedback->get_publisher_count() == 0;}));
 }
 
 }  // namespace
-}  // namespace r680a
+}  // namespace controller

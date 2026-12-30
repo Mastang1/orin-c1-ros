@@ -4,7 +4,7 @@
 
 | 原厂导入版 | ROS 2 改造版 | 🟢 原样保留 | 🟠 修改 | 🔵 新增 | 🔴 删除 |
 |---|---|---:|---:|---:|---:|
-| `a25ef67` · 61 个文件 | `c8aef9f` · 63 个文件 | 58 | 3 个文件共 4 行 | 2 个文件共 301 行 | 0 |
+| `a25ef67` · 61 个文件 | 当前工作区 · 63 个文件 | 58 | 3 个文件共 4 行 | 2 个文件共 301 行 | 0 |
 
 [目录对照](#tree) · [4 行代码差异](#lines) · [新适配器](#port) · [10 处写入与样例](#calls) · [验证与复核](#check)
 
@@ -43,7 +43,7 @@ src/                                    src/
 
 ### 这 5 个包从哪里来
 
-Windows 源码根目录为 `C:\tangyapeng\wsl_workspace\_car_wsl_development\orin_ws\src`。以下路径相对该目录。行号均以 `c8aef9f` 为准，源码链接指向所在工作区。
+Windows 源码根目录为 `C:\tangyapeng\wsl_workspace\_car_wsl_development\orin_ws\src`。以下路径相对该目录。目录树以 `c8aef9f` 为准。当前版本只调整了新增适配器的 2 个默认话题字符串，文件数量和行号不变。源码链接指向所在工作区。
 
 | 包所在目录 | 包名 | 原厂 → 改造版 | 变化范围 |
 |---|---|---:|---|
@@ -55,7 +55,7 @@ Windows 源码根目录为 `C:\tangyapeng\wsl_workspace\_car_wsl_development\ori
 
 厂家整车包 `Orin_wheleltec_ros2_src_20261210.zip` 的 `src/` 下有 45 个一级目录。最初从中选取底盘驱动、原车消息及两个依赖，共 50 个文件。另从 `Orin_wheeltec_stepper_arm_src_20261210.zip` 选取机械臂的 11 个文件。两份原包均位于 `references/archives/`。可按[来源说明](references.md)和[文件清单](../references/manifest.json)核对原包成员及 SHA-256。
 
-整车包中未导入的导航、SLAM、雷达等目录不计作删除。独立的 [模拟主控板](../board_ws/src/r680a_frame_board/) 也不计入本表。
+整车包中未导入的导航、SLAM、雷达等目录不计作删除。独立的 [模拟主控板](../controller_ws/src/controller_gateway/) 也不计入本表。
 
 <details>
 <summary>展开完整清单 · 63 个文件逐项标色</summary>
@@ -214,15 +214,17 @@ src/
 | [ros_frame_port.hpp](../orin_ws/src/turn_on_wheeltec_robot/include/turn_on_wheeltec_robot/ros_frame_port.hpp#L15) | 29 | 第 15–23 行声明驱动实际使用的 9 个兼容接口 |
 | [ros_frame_port.cpp](../orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L61) | 272 | 第 61 行建立通道，第 123 行逐字节读取，第 220、236、255 行分别写、读、关闭 |
 
+🟠 本轮命名迁移只更新 [ros_frame_port.cpp 第 63–64 行](../orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L63) 的两个默认话题字符串。原厂文件与 10 处写入均未新增差异。控制器的 `in` 对应 Orin 下行，`out` 对应 Orin 上行。
+
 ### 同一业务入口，两种传输路径
 
 ```text
 下行   /cmd_vel → Cmd_Vel_Callback → 组帧与 BCC → write() 第 130 行
         ├─ 原厂   serial::Serial      → UART
-        └─ 改造   RosFramePort        → /wheeltec/frame_tx → 主控板
+        └─ 改造   RosFramePort        → /controller/in/command_frame → 主控板
 
-上行   原厂       UART                → serial::Serial      ┐
-       改造       /wheeltec/frame_rx  → RosFramePort 缓存   ┘
+上行   原厂       UART                            → serial::Serial     ┐
+       改造       /controller/out/feedback_frame  → RosFramePort 缓存  ┘
                     ↓ 每次交付 1 字节
        read() 第 513 行 → 原判帧与校验 → 里程计、IMU、电压等业务发布
 ```
@@ -286,8 +288,8 @@ impl_->channel->tx->publish(sample);
 | 范围 | 证据 | 能得出的结论 |
 |---|---|---|
 | 源码差异 | 两份原厂 ZIP 的 61 个导入文件、`a25ef67` 与 `c8aef9f` | 只涉及上述 5 个文件。Git 显示 `+305 / −4`，其中 301 行来自新增文件，另 4 行是替换 |
-| WSL 历史实测 | [2026-12-29 验收记录](verification.md#L59) | 原驱动虚拟串口 19 次写入、ROS 2 下行 19 条、模拟主控板 19 条记录，共 209 字节。该组输入的字节、长度与顺序一致 |
-| 两块目标板 | [双板验收要求](verification.md#L121) | 原生构建、网络发现和跨板收发待验证。模拟主控板未接 CM7 或 IPC-SHM |
+| WSL 历史实测 | [WSL 验收记录](verification.md) | 原驱动虚拟串口 19 次写入、ROS 2 下行 19 条、模拟主控板 19 条记录，共 209 字节。该组输入的字节、长度与顺序一致 |
+| 两块目标板 | [双板验收要求](verification.md#构建与双板验收) | 原生构建、网络发现和跨板收发待验证。模拟主控板未接 CM7 或 IPC-SHM |
 
 在 Windows PowerShell 中使用 Git for Windows 运行下面的只读检查。前两条 Git 命令复现本文固定版本的差异，第三条比较迁移前后提交的目录内容，第四条检查当前工作区。最后两条检查当前工作区边界和原厂归档。
 
@@ -301,6 +303,6 @@ python tools/check_orin.py
 python tools/check.py --archives
 ```
 
-**部署影响**　本文记录已有改造。仅更新本文和文档入口时，无需重编译或重装。排查运行版本时，先用 `ros2 pkg prefix turn_on_wheeltec_robot` 核对安装目录，再看启动日志中的 `ROS 2 frame port TX=... RX=... (no UART)`，并确认两个话题的端点。原串口日志字样可能仍会出现。
+**部署影响**　切换默认话题需重新构建并加载双端安装。排查运行版本时，先用 `ros2 pkg prefix turn_on_wheeltec_robot` 核对安装目录，再看启动日志中的 `ROS 2 frame port TX=... RX=... (no UART)`，并确认两个话题的端点。原串口日志字样可能仍会出现。
 
 [使用与部署手册](USER_GUIDE.md) · [Orin 详细设计](ORIN_DESIGN.md) · [通信改造需求](REQUIREMENTS.md) · [文档索引](INDEX.md)

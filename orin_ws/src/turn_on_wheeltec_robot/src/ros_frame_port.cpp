@@ -60,8 +60,8 @@ struct Channel {
 
   void start()
   {
-    const auto down = topic_name("R680A_FRAME_TX", "/wheeltec/frame_tx");
-    const auto up = topic_name("R680A_FRAME_RX", "/wheeltec/frame_rx");
+    const auto down = topic_name("R680A_FRAME_TX", "/controller/in/command_frame");
+    const auto up = topic_name("R680A_FRAME_RX", "/controller/out/feedback_frame");
     if (up == down) {
       throw std::invalid_argument("R680A_FRAME_TX and R680A_FRAME_RX must be different");
     }

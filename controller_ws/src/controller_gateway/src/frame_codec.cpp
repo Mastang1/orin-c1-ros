@@ -1,9 +1,9 @@
-#include "r680a_frame_board/frame_codec.hpp"
+#include "controller_gateway/frame_codec.hpp"
 
 #include <algorithm>
 #include <cstddef>
 
-namespace r680a {
+namespace controller {
 namespace {
 
 std::uint8_t xor_bcc(const Bytes & bytes, std::size_t count)
@@ -91,4 +91,4 @@ Bytes encode_feedback(Velocity velocity)
   return frame;
 }
 
-}  // namespace r680a
+}  // namespace controller

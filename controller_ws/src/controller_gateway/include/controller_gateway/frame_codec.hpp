@@ -3,7 +3,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace r680a {
+namespace controller {
 
 using Bytes = std::vector<std::uint8_t>;
 
@@ -24,4 +24,4 @@ struct Command {
 Command classify_command(const Bytes & data);
 Bytes encode_feedback(Velocity velocity);
 
-}  // namespace r680a
+}  // namespace controller

@@ -31,10 +31,10 @@ bash init.sh loop
 ## 唯一工作区
 
 - 本机所有项目操作都以 `/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development` 为根目录。Windows 对应 `C:\tangyapeng\wsl_workspace\_car_wsl_development`，两者访问同一份文件。后续会话先确认当前路径，再从这里读取、编辑、构建、安装、运行、测试、打包及提交。
-- 两端使用并列的真实目录 `orin_ws/` 和 `board_ws/`。源码分别为 `orin_ws/src/` 和 `board_ws/src/`。禁止在仓库根恢复 `src/`，禁止在 WSL 主目录、缓存或临时目录另建开发工作区，禁止用外部源码软链接或路径变量重定向工作区。
-- 在根目录执行 `bash init.sh build` 构建两端，或执行 `bash init.sh loop` 构建并运行模拟闭环。手工构建须进入对应的 `orin_ws/` 或 `board_ws/`，不得在根目录或任何 `src/` 内直接执行 `colcon build`。每端的 `build/`、`install/`、`log/` 只放在本端工作区内。启动前只加载本仓库的新安装并核对包前缀。
+- 两端使用并列的真实目录 `orin_ws/` 和 `controller_ws/`。源码分别为 `orin_ws/src/` 和 `controller_ws/src/`。禁止在仓库根恢复 `src/`，禁止在 WSL 主目录、缓存或临时目录另建开发工作区，禁止用外部源码软链接或路径变量重定向工作区。
+- 在根目录执行 `bash init.sh build` 构建两端，或执行 `bash init.sh loop` 构建并运行模拟闭环。手工构建须进入对应的 `orin_ws/` 或 `controller_ws/`，不得在根目录或任何 `src/` 内直接执行 `colcon build`。每端的 `build/`、`install/`、`log/` 只放在本端工作区内。启动前只加载本仓库的新安装并核对包前缀。
 - 共享闭环记录放在根目录 `log/`。仅本机使用的依赖和迁移前构建记录保存在 `.wsl/`。上述生成物不提交、不打包上板。清理时先确认真实路径和文件性质，不得删除源码或跟随链接清理。未经明确授权，保留共享目录中的现有内容。
-- Orin 驱动入口为 `orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp`。原车消息、串口和 Ackermann 依赖、机械臂应用分别位于 `orin_ws/src/wheeltec_robot_msg/`、`orin_ws/src/depend/`、`orin_ws/src/stepper_arm/`。主控板包为 `board_ws/src/r680a_frame_board/`。
+- Orin 驱动入口为 `orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp`。原车消息、串口和 Ackermann 依赖、机械臂应用分别位于 `orin_ws/src/wheeltec_robot_msg/`、`orin_ws/src/depend/`、`orin_ws/src/stepper_arm/`。主控板包为 `controller_ws/src/controller_gateway/`。
 - `references/` 保存原始交付物和校验清单。清单内的 `src/` 是厂家原路径，检查时映射到 `orin_ws/src/`，不得改写清单。`tools/` 放可重复执行的检查。实际目标板独立部署规则见下文。
 
 ## 工程约束
@@ -47,7 +47,7 @@ bash init.sh loop
 5. 每次原始写入的长度、每个字节和先后次序都属于兼容性要求。发现异常先记录并复现。
 6. 上行数据按序还原为字节流，原读取点逐字节消费。不得在订阅回调中另行解析或发布业务结果。模拟反馈周期只控制模拟数据源。
 7. 主控板在 IPC-SHM 边界只打印所有数据。禁止拉取或链接 IPC-SHM，禁止访问共享内存或连接 CM7。
-8. 本地测试仅使用模拟端。运行前确认测试域和设备隔离，避免启动原厂真车驱动。
+8. 板间默认话题以控制器为参照。下行 `/controller/in/command_frame`，上行 `/controller/out/feedback_frame`。更改端点时在空闲本机域补跑手册中的 `python3 tools/verify_loop.py --default-topics`。本地测试仅使用模拟端。运行前确认测试域和设备隔离，避免启动原厂真车驱动。
 9. 修改前后运行检查，区分静态检查、编译、双节点实测和实车验证。证据不足时保留待验证状态。
 10. 修改功能时一起更新测试与进度。基线清单只随明确的厂家版本更新而更新。
 
@@ -57,7 +57,7 @@ bash init.sh loop
 - 改造版只允许在厂家 `a25ef67` 上替换 `wheeltec_robot.h:21,203`、`wheeltec_robot.cpp:513` 和 `CMakeLists.txt:61` 的指定片段，新增 `ros_frame_port.hpp` 和 `ros_frame_port.cpp`。第 513 行仅允许没有读到 1 字节时返回 `false`，不得注入字节或改变判帧、状态和回调顺序。
 - 每轮修改后立即在根目录运行 `python3 tools/check_orin.py`。任何失败均停止交付，先定位越界差异，保留用户的其他工作。不得更新厂家清单、放宽检查或跳过钩子来取得通过。
 - 提交前在 Windows 运行 `python tools/test_orin.py -v`，暂存后执行 `python tools/check.py --staged`，核对工作区及暂存区。Git 提交钩子复查。还须人工审查新增通信实现并逐帧验收，禁止仅凭静态通过宣称收发等价。
-- 主控板按[主控板详细设计](docs/BOARD_DESIGN.md)在独立的 `board_ws/src/` 下开发，不向 Orin 的 `orin_ws/src/` 添加板端包。
+- 主控板按[主控板详细设计](docs/CONTROLLER_DESIGN.md)在独立的 `controller_ws/src/` 下开发，不向 Orin 的 `orin_ws/src/` 添加板端包。
 
 ## 双板交付要求
 

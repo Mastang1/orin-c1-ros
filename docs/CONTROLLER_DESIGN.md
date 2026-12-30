@@ -1,8 +1,10 @@
 # R680A 详细设计 · 主控板 ROS 2 帧收发与模拟反馈
 
-**交付状态**　2026-12-29 主控板独立包和 6 个 GoogleTest 用例已在 WSL Humble 编译运行，两个进程通过闭环对照。主控板目标硬件尚未实测。
+**命名约定**　控制板 Linux ROS 2 工程使用 `controller_ws`。包与节点名为 `controller_gateway`，主类为 `controller::ControllerGateway`。话题中的 `in` 和 `out` 以该控制器为参照。节点日志中的 RX 表示收到下行，TX 表示发出上行。
 
-**实现索引**　`src/frame_board.cpp` 第 122 行接收，第 134 行周期反馈。`src/frame_codec.cpp` 第 33 行识别指令，第 80 行编码底盘反馈。路径相对于 `board_ws/src/r680a_frame_board/`。
+**交付状态**　2026-12-30 主控板独立包和 6 个 GoogleTest 用例已在 WSL Humble 编译运行，两个进程通过闭环对照。主控板目标硬件尚未实测。
+
+**实现索引**　`src/controller_gateway.cpp` 第 123 行接收，第 135 行周期反馈。`src/frame_codec.cpp` 第 33 行识别指令，第 80 行编码底盘反馈。路径相对于 `controller_ws/src/controller_gateway/`。
 
 **本端只做三件事**　按到达顺序接收并打印全部指令字节，提取合规速度作为模拟状态，按固定周期发出底盘反馈。机械臂等指令仅在本地记录收到。实际位置积分、原业务发布都留在 Orin。
 
@@ -12,7 +14,7 @@
 
 | 原通信行为 | Orin 对应位置 | 主控板的实现位置与职责 |
 |---|---|---|
-| 串口打开、就绪 | 836–847 | `FrameBoard::FrameBoard` 创建两个 ROS 端点，状态清零后才启动定时器。无设备名、波特率或握手帧 |
+| 串口打开、就绪 | 836–847 | `ControllerGateway::ControllerGateway` 创建两个 ROS 端点，状态清零后才启动定时器。无设备名、波特率或握手帧 |
 | 接收 Orin 每次写入 | 83、130、179、216、426、446、474、492、880、907 | `on_command` 每次处理一条下行消息，先 `print_frame`，再 `classify_command`。禁止合包、重排、去重 |
 | 原本向 IPC-SHM 分发 | 不涉及 Orin 调用修改 | `print_frame` 将方向、长度和每字节写到本地，`log_result` 记录识别结果。不拉取、不链接 IPC-SHM，不访问共享内存，不连接 CM7 |
 | 向 Orin 提供可逐字节读取的反馈 | 513、515–543、602–652 | `on_feedback_timer` 生成一条 `encode_feedback` 返回的 24 字节帧，调用一次 `publish`。不在收到命令时额外回一帧 |
@@ -22,17 +24,17 @@
 
 ## 2. 工程和 ROS 2 接口
 
-仓库路径为 `board_ws/src/r680a_frame_board/`。不放入受保护的 `orin_ws/src/`，不得依赖另一端的工作区。下表均为该新包内的相对路径。
+仓库路径为 `controller_ws/src/controller_gateway/`。不放入受保护的 `orin_ws/src/`，不得依赖另一端的工作区。下表均为该新包内的相对路径。
 
 | 新建文件 | 应实现的内容 |
 |---|---|
-| `package.xml` | 包名 `r680a_frame_board`，`ament_cmake` 构建类型，声明 `rclcpp`、`rcl_interfaces`、`std_msgs` 和测试依赖 `ament_cmake_gtest` |
-| `CMakeLists.txt` | 生成 `frame_board_node`，使用 C++17，显式列源文件、包含目录和依赖。安装到 `lib/r680a_frame_board`，调用 `ament_package()` |
-| `include/r680a_frame_board/frame_board.hpp` | `FrameBoard` 的订阅、发布、定时器、三项速度、帧计数和日志接口 |
+| `package.xml` | 包名 `controller_gateway`，`ament_cmake` 构建类型，声明 `rclcpp`、`rcl_interfaces`、`std_msgs` 和测试依赖 `ament_cmake_gtest` |
+| `CMakeLists.txt` | 生成 `controller_gateway_node`，使用 C++17，显式列源文件、包含目录和依赖。安装到 `lib/controller_gateway`，调用 `ament_package()` |
+| `include/controller_gateway/controller_gateway.hpp` | `ControllerGateway` 的订阅、发布、定时器、三项速度、帧计数和日志接口 |
 | `src/main.cpp` | `rclcpp::init`，构造节点，单线程 `spin`，有序停止和 `shutdown`。配置错误以非零退出 |
-| `src/frame_board.cpp` | 创建通道、参数检查、`on_command`、`on_feedback_timer`、`print_frame`、`log_result`、`stop` |
-| `include/r680a_frame_board/frame_codec.hpp`、`src/frame_codec.cpp` | 无 ROS 依赖的 `xor_bcc`、大端读写、`classify_command` 和 `encode_feedback`，不导入 Orin 业务代码 |
-| `test/test_frame_codec.cpp`、`test/test_frame_board.cpp` | 字节向量、非法输入、速度更新、双写顺序、周期与停止测试。只在 `BUILD_TESTING` 打开时构建 |
+| `src/controller_gateway.cpp` | 创建通道、参数检查、`on_command`、`on_feedback_timer`、`print_frame`、`log_result`、`stop` |
+| `include/controller_gateway/frame_codec.hpp`、`src/frame_codec.cpp` | 无 ROS 依赖的 `xor_bcc`、大端读写、`classify_command` 和 `encode_feedback`，不导入 Orin 业务代码 |
+| `test/test_frame_codec.cpp`、`test/test_controller_gateway.cpp` | 字节向量、非法输入、速度更新、双写顺序、周期与停止测试。只在 `BUILD_TESTING` 打开时构建 |
 
 安装包只需要本端工程及已声明依赖。不编译车辆驱动、`serial`、`stepper_arm` 或自定义消息包。开发时用 `--base-paths src` 限定各自工作区，交付时两块板各自只含本端源码，直接执行 `colcon build`。
 
@@ -40,8 +42,8 @@
 
 | 话题 | 唯一发布端 → 订阅端 | 一条消息承载什么 |
 |---|---|---|
-| `/wheeltec/frame_tx` | Orin `/r680a_frame_port` → 主控板 `/r680a_frame_board` | 一次原 `write` 的全部字节，现有调用均为 11 字节 |
-| `/wheeltec/frame_rx` | 主控板 `/r680a_frame_board` → Orin `/r680a_frame_port` | 正常模拟每条 1 帧。流式测试允许分段或连帧 |
+| `/controller/in/command_frame` | Orin `/r680a_frame_port` → 主控板 `/controller_gateway` | 一次原 `write` 的全部字节，现有调用均为 11 字节 |
+| `/controller/out/feedback_frame` | 主控板 `/controller_gateway` → Orin `/r680a_frame_port` | 正常模拟每条 1 帧。流式测试允许分段或连帧 |
 
 - 两端均用 `std_msgs/msg/UInt8MultiArray`，只用 `data`，`layout.dim` 为空、`data_offset=0`。不加序号、长度、时间戳、确认位或第三个板间话题。Humble 本机的 `share/std_msgs/msg/UInt8MultiArray.msg` 标注此示例类型已弃用。本版为复用现有依赖和透明传字节选用它，两端须同时确认类型可用。
 - 两端请求相同的 `rclcpp::QoS(rclcpp::KeepAll()).reliable().durability_volatile()`。每个方向只允许一个数据源。发现前的消息不回放，不在应用层重发。DDS 资源和阻塞时间受中间件限制，持续积压时必须记录故障，不能宣称绝对无丢包。
@@ -126,28 +128,29 @@ Z = -0.50 反馈   7B 00 00 00 00 00 FE 0C 00 00 00 00 40 00 00 00 00 00 00 00 5
 
 ## 5. 构建与联调
 
-**仅用于隔离模拟。** 在 WSL 直接进入共享仓库的 `board_ws/`，使用现有 `src/`。实际目标板只带本端源码，禁止从 Orin 或 WSL 复制编译产物。
+**仅用于隔离模拟。** 在 WSL 直接进入共享仓库的 `controller_ws/`，使用现有 `src/`。实际目标板只带本端源码，禁止从 Orin 或 WSL 复制编译产物。
 
 ```bash
-cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/board_ws
+cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/controller_ws
 source /opt/ros/humble/setup.bash
 colcon list --base-paths src --names-only
 colcon build
 source install/setup.bash
-ros2 pkg prefix r680a_frame_board
-ros2 pkg executables r680a_frame_board
+ros2 pkg prefix controller_gateway
+ros2 pkg executables controller_gateway
 # 自动化测试也只在本机隔离域中运行
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
-colcon test --packages-select r680a_frame_board
+colcon test --packages-select controller_gateway
 colcon test-result --verbose
 ```
 
-应只列出本端包，安装前缀在本端 `install/`，可执行文件位于 `install/r680a_frame_board/lib/r680a_frame_board/frame_board_node`。测试也应使用与实车隔离的环境。WSL 先在主控板终端启动，再按 `docs/ORIN_DESIGN.md` 第 6 节启动改造版 Orin。
+应只列出本端包，安装前缀在本端 `install/`，可执行文件位于 `install/controller_gateway/lib/controller_gateway/controller_gateway_node`。测试也应使用与实车隔离的环境。WSL 先在主控板终端启动，再按 `docs/ORIN_DESIGN.md` 第 6 节启动改造版 Orin。
 
 ```bash
 # 仅用于同一 WSL 实例内的独占模拟域
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
-ros2 run r680a_frame_board frame_board_node --ros-args -p feedback_hz:=50.0
+unset R680A_FRAME_TX R680A_FRAME_RX
+ros2 run controller_gateway controller_gateway_node --ros-args -p feedback_hz:=50.0
 ```
 
 新开观察终端加载 Humble，设置相同的模拟域。只在无真车、无其他发布者的环境观察。两块独立板联调时，改用隔离网络，并在两端关闭仅本机通信的限制。
@@ -155,10 +158,10 @@ ros2 run r680a_frame_board frame_board_node --ros-args -p feedback_hz:=50.0
 ```bash
 source /opt/ros/humble/setup.bash
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
-ros2 node info /r680a_frame_board
-ros2 topic info -v /wheeltec/frame_tx
-ros2 topic info -v /wheeltec/frame_rx
-ros2 topic hz /wheeltec/frame_rx
+ros2 node info /controller_gateway
+ros2 topic info -v /controller/in/command_frame
+ros2 topic info -v /controller/out/feedback_frame
+ros2 topic hz /controller/out/feedback_frame
 ```
 
 | 用例 | 通过条件 |

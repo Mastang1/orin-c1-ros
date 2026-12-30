@@ -107,8 +107,8 @@ private:
 
 | 话题 | 唯一发布端 → 订阅端 | 一条消息承载什么 |
 |---|---|---|
-| `/wheeltec/frame_tx` | Orin `/r680a_frame_port` → 主控板 `/r680a_frame_board` | 一次原 `write` 的全部字节，现有调用均为 11 字节 |
-| `/wheeltec/frame_rx` | 主控板 `/r680a_frame_board` → Orin `/r680a_frame_port` | 正常模拟每条 1 帧。流式测试允许分段或连帧 |
+| `/controller/in/command_frame` | Orin `/r680a_frame_port` → 主控板 `/controller_gateway` | 一次原 `write` 的全部字节，现有调用均为 11 字节 |
+| `/controller/out/feedback_frame` | 主控板 `/controller_gateway` → Orin `/r680a_frame_port` | 正常模拟每条 1 帧。流式测试允许分段或连帧 |
 
 - 两端均用 `std_msgs/msg/UInt8MultiArray`，只用 `data`，`layout.dim` 为空、`data_offset=0`。不加序号、长度、时间戳、确认位或第三个板间话题。Humble 本机的 `share/std_msgs/msg/UInt8MultiArray.msg` 标注此示例类型已弃用。本版为复用现有依赖和透明传字节选用它，两端须同时确认类型可用。
 - 两端请求相同的 `rclcpp::QoS(rclcpp::KeepAll()).reliable().durability_volatile()`。每个方向只允许一个数据源。发现前的消息不回放，不在应用层重发。DDS 资源和阻塞时间受中间件限制，持续积压时必须记录故障，不能宣称绝对无丢包。
@@ -190,6 +190,6 @@ export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
 ros2 run turn_on_wheeltec_robot wheeltec_robot_node
 ```
 
-**验收顺序**　先查通道匹配，再对照 `docs/verification.md`。先在无真车的基线记录中取得每次真实写入，再按同输入核对下行次数、完整字节、先后和延迟。覆盖全部十处、相同速度三连发、机械臂阈值、两种旧尾字节、回充和安全双写。向上行回放整帧、拆分、连帧和错 BCC，特别验证单独的零字节、超过 2 秒的半帧停顿和恢复。正常退出时保持主控板运行到确认两帧。对端设计见 `docs/BOARD_DESIGN.md`。
+**验收顺序**　先查通道匹配，再对照 `docs/verification.md`。先在无真车的基线记录中取得每次真实写入，再按同输入核对下行次数、完整字节、先后和延迟。覆盖全部十处、相同速度三连发、机械臂阈值、两种旧尾字节、回充和安全双写。向上行回放整帧、拆分、连帧和错 BCC，特别验证单独的零字节、超过 2 秒的半帧停顿和恢复。正常退出时保持主控板运行到确认两帧。对端设计见 `docs/CONTROLLER_DESIGN.md`。
 
 本地接口依据为 WSL Humble 的 `/opt/ros/humble/include/rclcpp/rclcpp/`，其中 `init_options.hpp:32`、`context.hpp:129,244,254`、`wait_set_template.hpp:78,130,275,655`、`subscription.hpp:282`、`publisher_base.hpp:235` 可逐项核对。WSL 语法检查、链接、闭环与两块板的原生部署要分别记录。

@@ -19,7 +19,7 @@
 
 ## 板间传输
 
-板间只使用两个 ROS 2 应用话题。保留原车业务话题。ROS 2 系统话题不计入这两个通道。
+控制器工作区为 `controller_ws/`，控制器 ROS 2 包与节点名均为 `controller_gateway`，程序名为 `controller_gateway_node`。Orin 继续作为独立 overlay 使用。板间只使用两个 ROS 2 应用话题。保留原车业务话题。ROS 2 系统话题不计入这两个通道。
 
 | 方向 | 必须保持的行为 |
 |---|---|
@@ -51,4 +51,4 @@
 
 基线为厂商 20261210 的两份 Orin 源码包，仓库提交 `a25ef67`。以 `orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp` 的实际调用为准，排除早期手工复制的 `_car/src`。《R680A 运动底盘与机械臂开发手册》第 16–22 页可核对协议。来源与验收样本分别见 `docs/references.md`、`docs/verification.md`。
 
-**设计默认值**　下行 `/wheeltec/frame_tx`，上行 `/wheeltec/frame_rx`。两端采用 `std_msgs/msg/UInt8MultiArray` 和 Reliable、Volatile、KeepAll。模拟底盘默认 50 Hz。上述参数已完成 WSL 双进程验证，实板待验证。接口和边界见 `docs/ORIN_DESIGN.md`，独立主控板及测试向量见 `docs/BOARD_DESIGN.md`。
+**设计默认值**　下行 `/controller/in/command_frame`，上行 `/controller/out/feedback_frame`。两端采用 `std_msgs/msg/UInt8MultiArray` 和 Reliable、Volatile、KeepAll。模拟底盘默认 50 Hz。上述参数已完成 WSL 双进程验证，实板待验证。接口和边界见 `docs/ORIN_DESIGN.md`，独立主控板及测试向量见 `docs/CONTROLLER_DESIGN.md`。

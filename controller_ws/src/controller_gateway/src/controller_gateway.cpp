@@ -1,4 +1,4 @@
-#include "r680a_frame_board/frame_board.hpp"
+#include "controller_gateway/controller_gateway.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -10,7 +10,7 @@
 
 #include <rcl_interfaces/msg/parameter_descriptor.hpp>
 
-namespace r680a {
+namespace controller {
 namespace {
 
 std::string topic(const char * key, const char * fallback)
@@ -94,8 +94,8 @@ void log_result(std::uint64_t id, const Command & command, const Bytes & data)
 
 }  // namespace
 
-FrameBoard::FrameBoard(const rclcpp::NodeOptions & options)
-: Node("r680a_frame_board", options)
+ControllerGateway::ControllerGateway(const rclcpp::NodeOptions & options)
+: Node("controller_gateway", options)
 {
   rcl_interfaces::msg::ParameterDescriptor descriptor;
   descriptor.read_only = true;
@@ -103,23 +103,24 @@ FrameBoard::FrameBoard(const rclcpp::NodeOptions & options)
   period_ = period_from_hz(hz);
 
   const auto topics = get_node_topics_interface();
-  const auto tx = topic("R680A_FRAME_TX", "/wheeltec/frame_tx");
-  const auto rx = topic("R680A_FRAME_RX", "/wheeltec/frame_rx");
-  if (tx == rx || topics->resolve_topic_name(tx) == topics->resolve_topic_name(rx)) {
+  const auto command_topic = topic("R680A_FRAME_TX", "/controller/in/command_frame");
+  const auto feedback_topic = topic("R680A_FRAME_RX", "/controller/out/feedback_frame");
+  if (command_topic == feedback_topic ||
+      topics->resolve_topic_name(command_topic) == topics->resolve_topic_name(feedback_topic)) {
     throw std::invalid_argument("command and feedback topics must be distinct");
   }
 
   const auto qos = rclcpp::QoS(rclcpp::KeepAll()).reliable().durability_volatile();
   commands_ = create_subscription<Frame>(
-    tx, qos, [this](Frame::ConstSharedPtr message) {on_command(message);});
-  feedback_ = create_publisher<Frame>(rx, qos);
+    command_topic, qos, [this](Frame::ConstSharedPtr message) {on_command(message);});
+  feedback_ = create_publisher<Frame>(feedback_topic, qos);
   last_tick_ = Clock::now();
   timer_ = create_wall_timer(period_, [this] {on_feedback_timer();});
   RCLCPP_INFO(get_logger(), "Simulation only. Commands %s, feedback %s at %.6g Hz",
     commands_->get_topic_name(), feedback_->get_topic_name(), hz);
 }
 
-void FrameBoard::on_command(Frame::ConstSharedPtr message)
+void ControllerGateway::on_command(Frame::ConstSharedPtr message)
 {
   print_frame("RX", ++received_, message->data);
   const auto & layout = message->layout;
@@ -131,7 +132,7 @@ void FrameBoard::on_command(Frame::ConstSharedPtr message)
   log_result(received_, command, message->data);
 }
 
-void FrameBoard::on_feedback_timer()
+void ControllerGateway::on_feedback_timer()
 {
   const auto now = Clock::now();
   const auto elapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(now - last_tick_);
@@ -155,7 +156,7 @@ void FrameBoard::on_feedback_timer()
   print_frame("TX", ++sent_, frame.data);
 }
 
-void FrameBoard::stop()
+void ControllerGateway::stop()
 {
   if (timer_) {
     timer_->cancel();
@@ -165,4 +166,4 @@ void FrameBoard::stop()
   feedback_.reset();
 }
 
-}  // namespace r680a
+}  // namespace controller

@@ -5,7 +5,7 @@
 | 确认两端工作范围、帧兼容要求与交付条件 | [通信改造需求](REQUIREMENTS.md) |
 | 并排看 Orin 原厂与改造版目录、4 行差异、2 个新增文件和 10 处写入 | [Orin NX 开发更新对比](ORIN_DEVELOPMENT_DIFF.md) |
 | 查 Orin 允许修改的四个位置、十处写入点及 ROS 接口设计 | [Orin NX 详细设计](ORIN_DESIGN.md) |
-| 查主控板新包结构、逐字节布局、反馈模拟和测试向量 | [主控板详细设计](BOARD_DESIGN.md) |
+| 查主控板新包结构、逐字节布局、反馈模拟和测试向量 | [主控板详细设计](CONTROLLER_DESIGN.md) |
 | 运行 `bash init.sh loop`、单端构建、手工联调与双板部署 | [使用与部署手册](USER_GUIDE.md) |
 | 查厂家源码包、手册页码与校验清单 | [资料来源](references.md) |
 | 对照厂家虚拟串口、检查原始调用点、测试样本及验收结果 | [检查与验收](verification.md) |

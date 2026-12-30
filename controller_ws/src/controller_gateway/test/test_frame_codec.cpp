@@ -1,8 +1,8 @@
 #include <gtest/gtest.h>
 
-#include "r680a_frame_board/frame_codec.hpp"
+#include "controller_gateway/frame_codec.hpp"
 
-namespace r680a {
+namespace controller {
 namespace {
 
 Bytes with_bcc(Bytes data)
@@ -66,4 +66,4 @@ TEST(FrameCodec, RejectsBadLengthHeaderBccTailAndUnknownCommands)
 }
 
 }  // namespace
-}  // namespace r680a
+}  // namespace controller

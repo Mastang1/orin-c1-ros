@@ -1,4 +1,4 @@
-#include "r680a_frame_board/frame_board.hpp"
+#include "controller_gateway/controller_gateway.hpp"
 
 #include <exception>
 #include <iostream>
@@ -8,15 +8,15 @@ int main(int argc, char ** argv)
 {
   try {
     rclcpp::init(argc, argv);
-    auto board = std::make_shared<r680a::FrameBoard>();
-    rclcpp::spin(board);
-    board->stop();
+    auto gateway = std::make_shared<controller::ControllerGateway>();
+    rclcpp::spin(gateway);
+    gateway->stop();
     if (rclcpp::ok()) {
       rclcpp::shutdown();
     }
     return 0;
   } catch (const std::exception & e) {
-    std::cerr << "frame_board_node: " << e.what() << std::endl;
+    std::cerr << "controller_gateway_node: " << e.what() << std::endl;
     if (rclcpp::ok()) {
       rclcpp::shutdown();
     }

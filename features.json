@@ -33,7 +33,7 @@
     {
       "id": "transport_design",
       "status": "implemented",
-      "evidence": "docs/ORIN_DESIGN.md 和 docs/BOARD_DESIGN.md 已同步实现路径、退出等待与实测状态。"
+      "evidence": "docs/ORIN_DESIGN.md 和 docs/CONTROLLER_DESIGN.md 已同步实现路径、退出等待与实测状态。"
     },
     {
       "id": "orin_source_boundary",
@@ -46,14 +46,14 @@
       "evidence": "ros_frame_port.cpp 实现同进程独立通信上下文，保留所有原写入点，513 行只检查读取长度，超时恢复及退出已验证。"
     },
     {
-      "id": "board_print_and_feedback",
+      "id": "controller_print_and_feedback",
       "status": "wsl_verified",
-      "evidence": "board_ws/src/r680a_frame_board 独立包。6 个 GoogleTest 通过，完整写入日志与定时底盘反馈均由 WSL 双端复核。"
+      "evidence": "controller_ws/src/controller_gateway 独立包。6 个 GoogleTest 通过，完整写入日志与定时底盘反馈均由 WSL 双端复核。"
     },
     {
       "id": "local_loop",
       "status": "verified",
-      "evidence": "tools/verify_loop.py 覆盖虚拟串口对照 19 次、超时及多帧回放 4 次写入。手工 ros2 run 验证默认话题、速度、电压与尾帧。"
+      "evidence": "tools/verify_loop.py 验证默认话题与重映射、虚拟串口 19 次写入及断流回放 4 次写入。controller_gateway 实测速度、电压、收帧日志与退出尾帧均通过。"
     },
     {
       "id": "orin_nx_native_build",

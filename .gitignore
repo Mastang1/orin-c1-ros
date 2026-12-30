@@ -5,16 +5,23 @@
 /orin_ws/build/
 /orin_ws/install/
 /orin_ws/log/
-/board_ws/build/
-/board_ws/install/
-/board_ws/log/
+/controller_ws/build/
+/controller_ws/install/
+/controller_ws/log/
 # Accidental colcon output under src
-/board_ws/src/build/
-/board_ws/src/install/
-/board_ws/src/log/
+/controller_ws/src/build/
+/controller_ws/src/install/
+/controller_ws/src/log/
 /orin_ws/src/build/
 /orin_ws/src/install/
 /orin_ws/src/log/
+# Outputs left by earlier checkouts, never ignore source files.
+/board_ws/build/
+/board_ws/install/
+/board_ws/log/
+/board_ws/src/build/
+/board_ws/src/install/
+/board_ws/src/log/
 __pycache__/
 *.py[cod]
 .pytest_cache/

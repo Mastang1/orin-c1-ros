@@ -2,6 +2,8 @@
 
 2026-12-30 · ROS 2 Humble · WSL Ubuntu 22.04 · Orin NX 与模拟主控板
 
+**从旧版升级**　控制板开发目录已由 `board_ws/` 迁至 `controller_ws/`。先停止旧节点，另开未加载旧安装的终端。两端都要重新构建并加载自己的 `install/setup.bash`。若旧终端设置过测试话题，执行 `unset R680A_FRAME_TX R680A_FRAME_RX` 后再启动。不要同时运行新旧控制端。
+
 **在本机重新构建并跑一次闭环**　打开 Ubuntu 终端，执行以下两行即可。两个工作区已经创建。脚本会依次构建安装，运行主控板测试，拉起模拟进程，校验收发并自动停止。
 
 ```bash
@@ -17,8 +19,10 @@ bash init.sh loop
 
 | 通道 | 方向 | 应观察到的结果 |
 |---|---|---|
-| `/wheeltec/frame_tx` | Orin → 主控板 | 原回调写几次就发送几次。每次 11 字节，含机械臂的历史尾字节 |
-| `/wheeltec/frame_rx` | 主控板 → Orin | 启动即回静止反馈。按最后一次有效速度生成 24 字节反馈，默认每 20 ms 一帧 |
+| `/controller/in/command_frame` | Orin → 主控板 | 原回调写几次就发送几次。每次 11 字节，含机械臂的历史尾字节 |
+| `/controller/out/feedback_frame` | 主控板 → Orin | 启动即回静止反馈。按最后一次有效速度生成 24 字节反馈，默认每 20 ms 一帧 |
+
+`in` 和 `out` 以控制器为准。控制器的 RX 日志对应 `in`，TX 对应 `out`。环境变量沿用 Orin 的视角，`R680A_FRAME_TX` 覆盖下行，`R680A_FRAME_RX` 覆盖上行。
 
 两端都用 `std_msgs/msg/UInt8MultiArray` 的 `data`，QoS 为 Reliable、Volatile、KeepAll。只需这两个板间话题。收到机械臂指令后，主控板在日志确认收帧，不发送动作完成消息。模拟 IMU 和电压使用静态样本。无新速度时保持上次速度，测试结束前要发零速。
 
@@ -31,28 +35,28 @@ bash init.sh loop
 | Windows 正式仓库 | `C:\tangyapeng\wsl_workspace\_car_wsl_development` |
 | WSL 仓库 | `/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development` |
 | Orin 开发工作区 | [orin_ws/](../orin_ws/) 下的 `src/` 含 5 个包。安装位置为 `orin_ws/install/` |
-| 主控板开发工作区 | [board_ws/](../board_ws/) 下的 `src/` 只有 `r680a_frame_board`。安装位置为 `board_ws/install/` |
+| 主控板开发工作区 | [controller_ws/](../controller_ws/) 下的 `src/` 只有 `controller_gateway`。安装位置为 `controller_ws/install/` |
 | Orin 适配器 | `orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp`。原业务在同目录 `wheeltec_robot.cpp` |
 | Orin 改动核对 | [开发更新对比](ORIN_DEVELOPMENT_DIFF.md)提供彩色目录树、逐行差异和收发样例。核对实际驱动时，先查包前缀，再看启动日志中的 `(no UART)` |
-| 主控板入口与协议 | `board_ws/src/r680a_frame_board/src/` 下的 `main.cpp`、`frame_board.cpp` 和 `frame_codec.cpp` |
+| 主控板入口与协议 | `controller_ws/src/controller_gateway/src/` 下的 `main.cpp`、`controller_gateway.cpp` 和 `frame_codec.cpp` |
 | 开发约束 | `docs/REQUIREMENTS.md`、`AGENTS.md`、`docs/ORIN_DESIGN.md` 第 2、3 节 |
-| 设计与样例 | `docs/BOARD_DESIGN.md` 第 3、4 节，`docs/verification.md` 中的对照方法 |
+| 设计与样例 | `docs/CONTROLLER_DESIGN.md` 第 3、4 节，`docs/verification.md` 中的对照方法 |
 | 使用与状态 | `docs/USER_GUIDE.md`、`docs/INDEX.md`、`docs/references.md`、`progress.md`、`features.json` |
 
 Windows 和 WSL 直接读写同一份源码。后续所有本机操作从上述共享仓库开始。只构建时在仓库根执行 `bash init.sh build`，完整闭环执行 `bash init.sh loop`。手工使用 `colcon` 时进入对应的工作区根目录，不能在仓库根或 `src/` 内构建。
 
 ```text
 _car_wsl_development/
-├── orin_ws/     src/    build/    install/    log/
-├── board_ws/    src/    build/    install/    log/
-├── log/         双端闭环记录
-├── .wsl/        本机依赖与迁移前的构建记录
-├── docs/        使用、设计与验收说明
-├── tools/       校验与闭环脚本
-└── init.sh      本机统一入口
+├── orin_ws/        src/    build/    install/    log/
+├── controller_ws/  src/    build/    install/    log/
+├── log/            双端闭环记录
+├── .wsl/           本机依赖与迁移前的构建记录
+├── docs/           使用、设计与验收说明
+├── tools/          校验与闭环脚本
+└── init.sh         本机统一入口
 ```
 
-如果旧终端仍停在迁移前的路径，先执行 `cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development`。如果终端已经加载了旧版安装，另开干净的 Ubuntu 终端再运行。旧 `src/` 中的构建产物已完整保存在 `.wsl/previous-src/`，仅供排查，勿加载该目录下的安装脚本。
+如果旧终端仍停在迁移前的路径，先执行 `cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development`。如果终端已经加载了旧版安装，另开干净的 Ubuntu 终端再运行。本机旧控制端构建产物保留在 `.wsl/previous-board/`，更早的记录在 `.wsl/previous-src/`。两处仅供排查，请勿加载里面的安装脚本。
 
 ## 构建与安装
 
@@ -68,7 +72,7 @@ echo "$ROS_DISTRO"
 command -v colcon
 bash init.sh
 realpath -e orin_ws/src
-realpath -e board_ws/src
+realpath -e controller_ws/src
 ```
 
 应显示 `humble`、`Orin worktree: ros-port` 和共享仓库内的两个真实源码目录。若输出指向其他位置，先核对工作区。
@@ -88,13 +92,14 @@ realpath -e board_ws/src
 **主控板**
 
 ```bash
-cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/board_ws
+cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/controller_ws
 source /opt/ros/humble/setup.bash
 colcon list --names-only
 colcon build
 source install/setup.bash
-ros2 pkg prefix r680a_frame_board
-ros2 pkg executables r680a_frame_board
+ros2 pkg prefix controller_gateway
+ros2 pkg executables controller_gateway
+# 预期输出 controller_gateway controller_gateway_node
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
 colcon test --return-code-on-test-failure
 colcon test-result --verbose
@@ -129,14 +134,15 @@ ros2 pkg executables stepper_arm
 **终端 A，主控板**
 
 ```bash
-cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/board_ws
+cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/controller_ws
 source /opt/ros/humble/setup.bash
 source install/setup.bash
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
-ros2 run r680a_frame_board frame_board_node --ros-args -p feedback_hz:=50.0
+unset R680A_FRAME_TX R680A_FRAME_RX
+ros2 run controller_gateway controller_gateway_node --ros-args -p feedback_hz:=50.0
 ```
 
-应持续出现 `TX id=... len=24`。这里的 TX 指主控板发往 Orin，所用话题是 `/wheeltec/frame_rx`。改变 `feedback_hz` 只影响上行。
+确认启动日志显示节点 `controller_gateway`，随后应持续出现 `TX id=... len=24`。这里的 TX 指主控板发往 Orin，所用话题是 `/controller/out/feedback_frame`。改变 `feedback_hz` 只影响上行。
 
 **终端 B，Orin**
 
@@ -145,10 +151,11 @@ cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/orin_ws
 source /opt/ros/humble/setup.bash
 source install/setup.bash
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
+unset R680A_FRAME_TX R680A_FRAME_RX
 ros2 run turn_on_wheeltec_robot wheeltec_robot_node
 ```
 
-应看到 `ROS 2 frame port TX=/wheeltec/frame_tx RX=/wheeltec/frame_rx (no UART)`。原驱动还会打印 `serial port opened`，这是保留的原业务文案。若没有前面的 `no UART` 标志，停止并核对安装前缀。通信节点在驱动进程内，不需额外转发程序。
+应看到 `ROS 2 frame port TX=/controller/in/command_frame RX=/controller/out/feedback_frame (no UART)`。原驱动还会打印 `serial port opened`，这是保留的原业务文案。若没有前面的 `no UART` 标志，停止并核对安装前缀。通信节点在驱动进程内，不需额外转发程序。
 
 **终端 C，观察和验收**
 
@@ -156,14 +163,15 @@ ros2 run turn_on_wheeltec_robot wheeltec_robot_node
 cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development
 source /opt/ros/humble/setup.bash
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
-ros2 topic info -v /wheeltec/frame_tx
-ros2 topic info -v /wheeltec/frame_rx
+ros2 node info /controller_gateway
+ros2 topic info -v /controller/in/command_frame
+ros2 topic info -v /controller/out/feedback_frame
 ros2 topic echo /odom --once
 ros2 topic echo /imu/data_raw --once
 ros2 topic echo /PowerVoltage --once
 ```
 
-两个通信节点是 `/r680a_frame_port` 与 `/r680a_frame_board`。每个方向应有一个数据源。若需要换名，在启动前给两端设置相同的 `R680A_FRAME_TX`、`R680A_FRAME_RX`，值为不同的绝对话题名，观察指令也随之调整。切换回默认名可执行 `unset R680A_FRAME_TX R680A_FRAME_RX` 后重启两端。
+两个通信节点是 `/r680a_frame_port` 与 `/controller_gateway`。每个方向应有一个数据源。若需要换名，在启动前给两端设置相同的 `R680A_FRAME_TX`、`R680A_FRAME_RX`，值为不同的绝对话题名，观察指令也随之调整。切换回默认名可执行 `unset R680A_FRAME_TX R680A_FRAME_RX` 后重启两端。
 
 仅在上述模拟环境中，先确认 `ros2 topic info -v /cmd_vel` 只有预期的模拟驱动订阅，再测试一次直行和停止。模拟板会保持最后速度，请执行完整代码块。
 
@@ -178,6 +186,25 @@ ros2 topic pub --once /arm_cmd std_msgs/msg/Float32MultiArray '{data: [0.5, 0.0,
 
 **退出时先在 B 按 Ctrl+C**，保持 A 运行。等待 A 依次打印 `7B 00 00 00 00 00 00 00 00 7B 7D` 与 `AA 00 00 06 22 01 87 00 08 BB 7D`，确认 B 退出后再停止 A。DDS 确认最多等 4 秒。原循环在退出时偶尔记录 `context is not valid`，原厂程序中也已复现。若退出码非零、尾帧缺失或顺序错误，联调未通过。
 
+**单独看控制器收帧**　只启动终端 A，先不要启动 Orin。若只想看接收日志，把终端 A 的最后一条命令换成以下命令。
+
+```bash
+ros2 run controller_gateway controller_gateway_node --ros-args --log-level error | grep --line-buffered '^RX'
+```
+
+在另一个加载了 Humble 的终端发送直行和停止。先确认所在域只有本机模拟控制器。
+
+```bash
+source /opt/ros/humble/setup.bash
+export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
+ros2 topic info -v /controller/in/command_frame
+# 预期仅有 controller_gateway 订阅，发布者为 0
+ros2 topic pub --once /controller/in/command_frame std_msgs/msg/UInt8MultiArray '{data: [123,0,0,0,250,0,0,0,0,129,125]}'
+ros2 topic pub --once /controller/in/command_frame std_msgs/msg/UInt8MultiArray '{data: [123,0,0,0,0,0,0,0,0,123,125]}'
+```
+
+终端 A 的 [ControllerGateway::on_command](../controller_ws/src/controller_gateway/src/controller_gateway.cpp#L123) 每次打印一行完整十六进制数据和一行识别结果。应先看到 `vx_raw=250`，再看到 `vx_raw=0`。按 Ctrl+C 退出。双端联调时由 Orin 独占下行，请勿再直接向该话题发帧。
+
 ### 5. 只重跑自动验收
 
 先停止手工测试。已有安装时可跳过构建，从仓库根目录直接运行以下命令。测试自动启动和回收子进程，业务输入与帧通道均重映射至进程专属名称。
@@ -186,12 +213,25 @@ ros2 topic pub --once /arm_cmd std_msgs/msg/Float32MultiArray '{data: [0.5, 0.0,
 cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development
 source /opt/ros/humble/setup.bash
 source orin_ws/install/setup.bash
-source board_ws/install/setup.bash
+source controller_ws/install/setup.bash
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
 python3 tools/verify_loop.py
 ```
 
-每次闭环的目录是仓库内的 `log/loop-*/`，终端会打印完整路径。`board.log` 是逐帧日志，`loop.hex` 是实际下行，`replay.hex` 是断流回放时的下行，`*.tsv` 记录测试端收发时间。脚本故意发一次长度为 3 的灯光输入，驱动应报长度错误且不下发。`docs/verification.md` 还提供用厂家虚拟串口做逐次对照的方法。
+要验证两端编译后的**默认帧话题**，在上一步的终端执行下列命令。使用独占的本机域，先关闭该域内的节点和监听工具。脚本探测到其他节点时会停止。此选项会清除两个子进程的帧话题覆盖配置，业务输入和断流回放仍使用测试专用话题。
+
+```bash
+ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=94 python3 tools/verify_loop.py --default-topics
+```
+
+应看到下列端点检查通过，随后检查正常闭环的 19 次写入和回放的 4 次写入。
+
+```text
+/controller/in/command_frame: r680a_frame_port -> controller_gateway OK
+/controller/out/feedback_frame: controller_gateway -> r680a_frame_port OK
+```
+
+每次闭环的目录是仓库内的 `log/loop-*/`，终端会打印完整路径。`controller.log` 是逐帧日志，`loop.hex` 是实际下行，`replay.hex` 是断流回放时的下行，`*.tsv` 记录测试端收发时间。脚本故意发一次长度为 3 的灯光输入，驱动应报长度错误且不下发。`docs/verification.md` 还提供用厂家虚拟串口做逐次对照的方法。
 
 本机一轮测量中，原始单调时钟显示约 50 Hz，普通单调时钟约 45.45 Hz。脚本分别报告频率、间隔中位数和最大间隔。不要用 WSL 测量值推断实板实时性。
 
@@ -220,19 +260,19 @@ Set-Location -LiteralPath 'C:\tangyapeng\wsl_workspace\_car_wsl_development'
 $rev = git rev-parse --short HEAD
 New-Item -ItemType Directory -Force -Path .wsl/packages | Out-Null
 git archive --format=tar.gz -o ".wsl/packages/R680A-Orin-src-$rev.tar.gz" HEAD:orin_ws src
-git archive --format=tar.gz -o ".wsl/packages/R680A-Board-src-$rev.tar.gz" HEAD:board_ws src
+git archive --format=tar.gz -o ".wsl/packages/R680A-Controller-src-$rev.tar.gz" HEAD:controller_ws src
 ```
 
 ## 目标板部署
 
 ### 6. 两块目标板分别原生构建
 
-以下安装目录仅为两块独立目标板的示例，已有部署可保留原有路径。WSL 开发和测试始终使用前述共享目录。每块板只需要对应的源码包。先把压缩包放到该板的 `$HOME` 下。包内只有 `src/`，不含编译产物。两个包都已在 WSL 空目录解包测试。以下上板步骤待用实际设备验证。
+以下安装目录仅为两块独立目标板的示例，已有部署可保留原有路径。WSL 开发和测试始终使用前述共享目录。每块板只需要对应的源码包。先把压缩包放到该板的 `$HOME` 下。包内只有 `src/`，不含编译产物。以下上板步骤待用实际设备验证。
 
 | 目标板 | 文件 | 工作区示例 |
 |---|---|---|
 | Orin NX | `R680A-Orin-src.tar.gz` | `~/orin_ws` |
-| 已部署 Humble 的主控板 | `R680A-Board-src.tar.gz` | `~/board_ws` |
+| 已部署 Humble 的主控板 | `R680A-Controller-src.tar.gz` | `~/controller_ws` |
 
 在各板打开一个未加载旧工作区的新终端。下面两组选择本板的一组。如果目标目录已存在，换用新的版本目录，保留原有系统及开机配置。严禁覆盖现有整车工程。
 
@@ -244,8 +284,8 @@ archive="$HOME/R680A-Orin-src.tar.gz"
 
 ```bash
 # 只在主控板上
-ws="$HOME/board_ws"
-archive="$HOME/R680A-Board-src.tar.gz"
+ws="$HOME/controller_ws"
+archive="$HOME/R680A-Controller-src.tar.gz"
 ```
 
 两板分别接着执行。解包失败时停止并核对文件。先确认 `uname -m`、ROS 版本和包列表。
@@ -269,17 +309,26 @@ colcon list --names-only | while read -r pkg; do
 done
 ```
 
-每一项都应来自本板的 `$ws/install`。主控板程序相对路径为 `install/r680a_frame_board/lib/r680a_frame_board/frame_board_node`，Orin 程序为 `install/turn_on_wheeltec_robot/lib/turn_on_wheeltec_robot/wheeltec_robot_node`。`ros2 run` 用包索引找到当前终端加载的这些程序。不要复制其他机器的库或安装目录。
+每一项都应来自本板的 `$ws/install`。主控板程序相对路径为 `install/controller_gateway/lib/controller_gateway/controller_gateway_node`，Orin 程序为 `install/turn_on_wheeltec_robot/lib/turn_on_wheeltec_robot/wheeltec_robot_node`。`ros2 run` 用包索引找到当前终端加载的这些程序。不要复制其他机器的库或安装目录。
 
 ### 7. 跨板模拟联调
 
-仅在与真车隔离的网络中运行，两端先确认没有旧驱动或其他控制端。新终端分别加载 Humble 和本板 `install/setup.bash`。两板执行 `export ROS_LOCALHOST_ONLY=0 ROS_DOMAIN_ID=68`，核对中间件和网络发现。按第 4 步的顺序仅执行各板对应的 `ros2 run` 行。不要再执行第 4 步的仅本机设置。核对双方端点、字节、反馈和退出顺序，记录板型、架构、提交、安装路径和实测日志。
+仅在与真车隔离的网络中运行，两端先确认没有旧驱动或其他控制端。新终端分别加载 Humble 和本板 `install/setup.bash`。两板先执行 `unset R680A_FRAME_TX R680A_FRAME_RX`，再执行 `export ROS_LOCALHOST_ONLY=0 ROS_DOMAIN_ID=68`，核对中间件和网络发现。按第 4 步的顺序仅执行各板对应的 `ros2 run` 行。不要再执行第 4 步的仅本机设置。核对双方端点、字节、反馈和退出顺序，记录板型、架构、提交、安装路径和实测日志。
 
 ## 回退
 
 先停止 Orin，确认尾帧后停止主控板。WSL 关闭终端即可退出运行环境。板端使用独立版本目录时，新开终端重新加载 Humble 和上一版 `install/setup.bash`。用 `ros2 pkg prefix` 核对路径后再恢复原部署。不要将原厂串口版接入模拟闭环。
 
+如需临时联调仍使用上一版帧话题的对端，在两端启动前执行以下两行，核对两端输出完全一致。完成过渡后，执行 `unset R680A_FRAME_TX R680A_FRAME_RX` 并重启两个新节点。任何时候只启用一对话题。
+
+```bash
+export R680A_FRAME_TX=/wheeltec/frame_tx
+export R680A_FRAME_RX=/wheeltec/frame_rx
+```
+
 ## 更新记录
+
+- 2026-12-30　控制器包和节点改为 `controller_gateway`，程序改为 `controller_gateway_node`。两端改用控制器视角的默认帧话题。Orin 包、启动命令及业务话题保留。同步更新控制器源码包导出、部署、回退、单端收帧和双端回归步骤。
 
 - 2026-12-30　Git 统一由 Windows PowerShell 执行，`main` 提交后自动推送至 GitHub。源码打包命令也改为 PowerShell。Windows 检查会先排除构建输出，再判断文件类型，避免访问日志中的 Linux 链接。两端 ROS 2 源码和部署步骤未变，无需重新上板。
 - 2026-12-30　Windows 与 WSL 共用一个仓库。两端各自构建安装，去掉开发目录软链接。启动前从对应的 `install/` 加载，闭环日志归入仓库。目标板仍仅拷贝各自的 `src/`。

@@ -6,13 +6,13 @@
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/u_int8_multi_array.hpp>
 
-#include "r680a_frame_board/frame_codec.hpp"
+#include "controller_gateway/frame_codec.hpp"
 
-namespace r680a {
+namespace controller {
 
-class FrameBoard final : public rclcpp::Node {
+class ControllerGateway final : public rclcpp::Node {
 public:
-  explicit FrameBoard(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
+  explicit ControllerGateway(const rclcpp::NodeOptions & options = rclcpp::NodeOptions());
   void stop();
 
 private:
@@ -33,4 +33,4 @@ private:
   rclcpp::TimerBase::SharedPtr timer_;
 };
 
-}  // namespace r680a
+}  // namespace controller

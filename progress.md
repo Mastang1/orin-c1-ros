@@ -4,7 +4,7 @@
 
 ## 当前工作区
 
-2026-12-30 起只使用 `/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development`。`orin_ws/src/` 与 `board_ws/src/` 为真实源码目录，构建和安装各自独立。根目录 `log/` 保存模拟闭环日志，`.wsl/previous-src/` 保存迁移前的生成物。
+本机只使用 `/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development`。`orin_ws/src/` 与 `controller_ws/src/` 为真实源码目录，构建和安装各自独立。根目录 `log/` 保存模拟闭环日志，`.wsl/previous-src/` 保存迁移前的生成物。
 
 ## 版本同步
 
@@ -12,10 +12,12 @@ Git 操作只在 Windows PowerShell 中用 Git for Windows 执行。共享仓库
 
 ## 已验证
 
+- 2026-12-30，控制端已迁移到 `controller_ws/src/controller_gateway/`。旧构建产物归档在 `.wsl/previous-board/`。Orin 仅修改自研适配器的两个默认话题常量，保留全部业务逻辑。新默认端点、隔离重映射、单端 RX 打印、退出尾帧、断流回放和厂家 PTY 逐字节对照均通过。控制端测试汇总 8 项通过。详见[命名迁移回归记录](docs/verification.md#2026-12-30-控制器命名迁移回归)。
+
 - 2026-12-30，在共享仓库内完成 WSL 构建、安装及模拟闭环。Orin 5 包、主控板 1 包，`colcon test-result` 汇总 8 项、0 错误、0 失败，正常下行 19 条、回放 4 条，退出尾帧通过。Orin 63 个文件和主控板 9 个文件的内容与迁移前一致。
 - 2026-12-29，WSL Ubuntu 22.04.5 x86_64、Humble。Orin 5 包与主控板 1 包分别构建安装。两份只含 `src/` 的部署包在新目录解压后分别通过 `colcon build` 和闭环。主控板 6 个 GoogleTest 通过。
 - [Orin 实现](docs/ORIN_DESIGN.md)相对厂家 `a25ef67` 只改 3 份原文件的 4 处片段并新增 2 个文件。全部 10 个写入点未改。Windows 和 WSL 的暂存区、工作区越界与手册检查已验证。
-- [主控板实现](docs/BOARD_DESIGN.md)只打印和模拟上报。厂商 PTY 19 次实际写入、ROS 2 的 19 条消息和板端日志逐条相同。超时续读、坏帧、测距、回充、反馈及正常退出通过。参见[验收与复现](docs/verification.md)。
+- [主控板实现](docs/CONTROLLER_DESIGN.md)只打印和模拟上报。厂商 PTY 19 次实际写入、ROS 2 的 19 条消息和板端日志逐条相同。超时续读、坏帧、测距、回充、反馈及正常退出通过。参见[验收与复现](docs/verification.md)。
 - 手工 `ros2 run` 复核两个话题的方向与端点，直行 X 速度 0.25、停止、机械臂和电压 24.0 V 均符合预期，两端退出码为 0。
 
 ## 待验证与已知限制
