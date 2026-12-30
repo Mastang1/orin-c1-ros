@@ -289,16 +289,16 @@ impl_->channel->tx->publish(sample);
 | WSL 历史实测 | [2026-12-29 验收记录](verification.md#L59) | 原驱动虚拟串口 19 次写入、ROS 2 下行 19 条、模拟主控板 19 条记录，共 209 字节。该组输入的字节、长度与顺序一致 |
 | 两块目标板 | [双板验收要求](verification.md#L121) | 原生构建、网络发现和跨板收发待验证。模拟主控板未接 CM7 或 IPC-SHM |
 
-在 WSL 正式仓库中运行下面的只读检查。前两条 Git 命令复现本文固定版本的差异，第三条比较迁移前后提交的目录内容，第四条检查当前工作区。最后两条检查当前工作区边界和原厂归档。
+在 Windows PowerShell 中使用 Git for Windows 运行下面的只读检查。前两条 Git 命令复现本文固定版本的差异，第三条比较迁移前后提交的目录内容，第四条检查当前工作区。最后两条检查当前工作区边界和原厂归档。
 
-```bash
-cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development
+```powershell
+Set-Location -LiteralPath 'C:\tangyapeng\wsl_workspace\_car_wsl_development'
 git diff --stat a25ef67 c8aef9f -- src/
 git diff --diff-filter=M -U0 a25ef67 c8aef9f -- src/
 git diff --stat c8aef9f:src HEAD:orin_ws/src
 git status --short -- orin_ws/src/
-python3 tools/check_orin.py
-python3 tools/check.py --archives
+python tools/check_orin.py
+python tools/check.py --archives
 ```
 
 **部署影响**　本文记录已有改造。仅更新本文和文档入口时，无需重编译或重装。排查运行版本时，先用 `ros2 pkg prefix turn_on_wheeltec_robot` 核对安装目录，再看启动日志中的 `ROS 2 frame port TX=... RX=... (no UART)`，并确认两个话题的端点。原串口日志字样可能仍会出现。

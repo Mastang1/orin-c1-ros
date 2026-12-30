@@ -1,0 +1,7 @@
+#!/bin/sh
+# Run before any Git subprocess in a hook, including automatic pushes.
+case "$(uname -s)" in
+    MINGW*|MSYS*) [ -n "${WSL_DISTRO_NAME:-}${WSL_INTEROP:-}" ] || exit 0 ;;
+esac
+echo 'R680A: use Git for Windows from Windows PowerShell only.' >&2
+exit 1

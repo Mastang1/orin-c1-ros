@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+sh "$(dirname "$0")/windows-only"
 for py in python3 python; do
     if "$py" -c 'import sys; sys.exit(sys.version_info < (3, 10))' >/dev/null 2>&1; then
         exec "$py" -X utf8 tools/check.py --staged

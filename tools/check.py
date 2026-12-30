@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZipFile
 
-from check_orin import ORIN_SRC, check_orin, imported_path, require_plain
+from check_orin import ORIN_SRC, check_orin, imported_path, require_plain, require_windows_git
 
 ROOT = Path(__file__).resolve().parents[1]
 REF = ROOT / "references"
@@ -85,6 +85,8 @@ def check_guide(body):
 
 def check_staged_guide():
     """Inspect the Git index, including partial staging, without touching the worktree."""
+    require_windows_git()
+
     def git(*args):
         result = subprocess.run(["git", *args], cwd=ROOT, capture_output=True)
         if result.returncode:
@@ -134,7 +136,8 @@ def check_packages():
         for output in ("build", "install", "log"):
             require_plain(workspace / output)
     for path in sorted(p for tree in (ROOT / ORIN_SRC, board) for p in tree.rglob("*")):
-        if not path.is_file() or IGNORED.intersection(path.relative_to(ROOT).parts):
+        # Windows cannot stat WSL links such as log/latest in ignored output.
+        if IGNORED.intersection(path.relative_to(ROOT).parts) or not path.is_file():
             continue
         if path.name == "package.xml":
             package = ET.parse(path).getroot()

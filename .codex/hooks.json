@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -S \"$(git rev-parse --show-toplevel)/tools/require_model.py\" || exit 2",
+            "command": "python3 -I -S -c \"import runpy,sys; from pathlib import Path; p=Path.cwd(); f=next((d/'tools/require_model.py' for d in (p,*p.parents) if (d/'.git').exists()),None); f and f.is_file() or sys.exit(2); runpy.run_path(str(f),run_name='__main__')\"",
             "commandWindows": "python -I -S -c \"import runpy,sys; from pathlib import Path; p=Path.cwd(); f=next((d/'tools/require_model.py' for d in (p,*p.parents) if (d/'.git').exists()),None); f and f.is_file() or sys.exit(2); runpy.run_path(str(f),run_name='__main__')\"",
             "timeout": 10
           }
@@ -18,7 +18,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 -I -S \"$(git rev-parse --show-toplevel)/tools/require_model.py\" || exit 2",
+            "command": "python3 -I -S -c \"import runpy,sys; from pathlib import Path; p=Path.cwd(); f=next((d/'tools/require_model.py' for d in (p,*p.parents) if (d/'.git').exists()),None); f and f.is_file() or sys.exit(2); runpy.run_path(str(f),run_name='__main__')\"",
             "commandWindows": "python -I -S -c \"import runpy,sys; from pathlib import Path; p=Path.cwd(); f=next((d/'tools/require_model.py' for d in (p,*p.parents) if (d/'.git').exists()),None); f and f.is_file() or sys.exit(2); runpy.run_path(str(f),run_name='__main__')\"",
             "timeout": 10
           }

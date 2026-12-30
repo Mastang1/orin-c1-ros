@@ -156,15 +156,15 @@ private:
 
 **开发工作量**　按第 2 节新增声明和实现，沿用原 `CMakeLists.txt:62` 的 `rclcpp`、`std_msgs`、`serial` 等依赖及现有安装规则。本机 Humble 头文件使用 C++17 特性，保持原目标依赖和实际编译选项，禁止强制降为 C++14。`package.xml`、`ImuProcessor`、`Quaternion_Solution.cpp`、`stepper_arm`、串口库、原 launch 与参数文件全部冻结。不能通过其他包或启动脚本绕开限制。
 
-**修改后立即检查**　在仓库根目录运行以下命令。首条在未改造时应为 `vendor`，完整替换后应为 `ros-port`。提交前还要检查暂存区。`--baseline` 仅用于未改的厂家导入。
+**修改后立即检查**　在 Windows PowerShell 的仓库根目录运行以下命令。首条在未改造时应为 `vendor`，完整替换后应为 `ros-port`。提交前还要检查暂存区。`--baseline` 仅用于未改的厂家导入。
 
-```bash
-python3 tools/check_orin.py
-python3 tools/test_orin.py -v
+```powershell
+python tools/check_orin.py
+python tools/test_orin.py -v
 git diff a25ef67:src HEAD:orin_ws/src
 git status --short -- orin_ws/src/
 # 完成同一变更的源码、文档与手册暂存后
-python3 tools/check.py --staged
+python tools/check.py --staged
 ```
 
 检查器把三份旧文件的四处替换在内存中还原，再核对全部 61 个原文件的 SHA-256、文件集合与新头文件。其余原文件必须逐字节相同。单独评审新增实现，核对只使用两个通道、无业务状态和帧改写。静态检查无法证明新实现按时正确收发。

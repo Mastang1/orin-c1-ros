@@ -73,7 +73,7 @@ realpath -e board_ws/src
 
 应显示 `humble`、`Orin worktree: ros-port` 和共享仓库内的两个真实源码目录。若输出指向其他位置，先核对工作区。
 
-每次改动后执行 `python3 tools/check_orin.py`。看到 `vendor` 表示还是原厂串口版，请勿启动。看到 `FAIL` 时用 `git diff a25ef67:src HEAD:orin_ws/src` 对照提交，再用 `git diff HEAD -- orin_ws/src/` 和 `git status --short -- orin_ws/src/` 查差异，不要覆盖源码或修改清单。提交前运行 `python3 tools/test_orin.py -v`，同时暂存手册与相关修改，再运行 `python3 tools/check.py --staged`。钩子配置见 `docs/verification.md`。
+每次改动后执行 `python3 tools/check_orin.py`。看到 `vendor` 表示还是原厂串口版，请勿启动。看到 `FAIL` 时回到 Windows PowerShell，用 `git diff a25ef67:src HEAD:orin_ws/src` 对照提交，再用 `git diff HEAD -- orin_ws/src/` 和 `git status --short -- orin_ws/src/` 查差异，不要覆盖源码或修改清单。提交前在 Windows 运行 `python tools/test_orin.py -v`，同时暂存手册与相关修改，再运行 `python tools/check.py --staged`。钩子配置见 `docs/verification.md`。
 
 ### 2. 确认本机依赖
 
@@ -195,14 +195,30 @@ python3 tools/verify_loop.py
 
 本机一轮测量中，原始单调时钟显示约 50 Hz，普通单调时钟约 45.45 Hz。脚本分别报告频率、间隔中位数和最大间隔。不要用 WSL 测量值推断实板实时性。
 
+### 更新代码并同步至 GitHub
+
+**所有 Git 操作只在 Windows PowerShell 执行**，包括查询、比较、暂存、提交、推送及打包。不要在 WSL 或目标板调用 Git。打开 PowerShell 后先执行以下命令。
+
+```powershell
+Set-Location -LiteralPath 'C:\tangyapeng\wsl_workspace\_car_wsl_development'
+(Get-Command git.exe).Source
+```
+
+本机应显示 `C:\Program Files\Git\cmd\git.exe`。共享仓库的 `main` 已启用提交后自动推送，手工提交也会触发。保存、编译和运行都不会触发推送。请在各端工作区根目录构建。即使误在任一端的 `src/` 下生成 `build/`、`install/`、`log/`，Git 也会忽略这三个目录。
+
+1. 在仓库根执行 `git status -sb`、`git remote -v` 和 `git log --oneline origin/main..HEAD`，确认本次准备发布的内容。读取与推送地址均应为 `git@github.com:Mastang1/orin-c1-ros.git`。
+2. 同步更新这份手册和进度，完成相关测试。用 `git add --` 后接本次文件路径，执行 `git diff --cached`、`git diff --cached --check` 和 `python tools/check.py --staged`。
+3. 执行 `git commit -m "说明本次修改"`。提交前检查通过后，Git 创建本地提交并触发推送。用 `git rev-parse HEAD` 和 `git ls-remote --exit-code origin refs/heads/main` 核对两端提交号。
+4. 若推送失败，本地提交仍在。先查看[钩子配置和重试步骤](verification.md)，无需重新提交。推送只同步 Git 版本，目标板仍按第 6 步部署。
+
 ### 从共享仓库导出源码
 
-先提交需要交付的变更，在 WSL 仓库根执行以下命令。两个文件名均带版本号，压缩包内只有本端提交过的 `src/`。若复用第 6 步的文件名，请在复制到目标板时去掉版本号。
+先提交需要交付的变更，在 Windows PowerShell 执行以下命令。两个文件名均带版本号，压缩包内只有本端提交过的 `src/`。若复用第 6 步的文件名，请在复制到目标板时去掉版本号。
 
-```bash
-cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development
-rev=$(git rev-parse --short HEAD)
-mkdir -p .wsl/packages
+```powershell
+Set-Location -LiteralPath 'C:\tangyapeng\wsl_workspace\_car_wsl_development'
+$rev = git rev-parse --short HEAD
+New-Item -ItemType Directory -Force -Path .wsl/packages | Out-Null
 git archive --format=tar.gz -o ".wsl/packages/R680A-Orin-src-$rev.tar.gz" HEAD:orin_ws src
 git archive --format=tar.gz -o ".wsl/packages/R680A-Board-src-$rev.tar.gz" HEAD:board_ws src
 ```
@@ -265,6 +281,7 @@ done
 
 ## 更新记录
 
+- 2026-12-30　Git 统一由 Windows PowerShell 执行，`main` 提交后自动推送至 GitHub。源码打包命令也改为 PowerShell。Windows 检查会先排除构建输出，再判断文件类型，避免访问日志中的 Linux 链接。两端 ROS 2 源码和部署步骤未变，无需重新上板。
 - 2026-12-30　Windows 与 WSL 共用一个仓库。两端各自构建安装，去掉开发目录软链接。启动前从对应的 `install/` 加载，闭环日志归入仓库。目标板仍仅拷贝各自的 `src/`。
 - 2026-12-29　新增 [Orin NX 开发更新对比](ORIN_DEVELOPMENT_DIFF.md)，对照原厂导入版与 ROS 2 改造版。此次仅更新文档，构建、安装和启动步骤不变，无需重新部署。
 - 2026-12-29　实现双端 ROS 2 通信、完整帧打印和模拟反馈。新增 `bash init.sh loop`、源码部署包及虚拟串口对照。说明退出确认、时钟差异与上板限制。

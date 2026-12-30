@@ -6,6 +6,10 @@
 
 2026-12-30 起只使用 `/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development`。`orin_ws/src/` 与 `board_ws/src/` 为真实源码目录，构建和安装各自独立。根目录 `log/` 保存模拟闭环日志，`.wsl/previous-src/` 保存迁移前的生成物。
 
+## 版本同步
+
+Git 操作只在 Windows PowerShell 中用 Git for Windows 执行。共享仓库使用 [GitHub](https://github.com/Mastang1/orin-c1-ros) 的 `main`。每次更新通过检查后提交，由本地钩子自动推送，随后核对两端提交号。详见[钩子设置与失败重试](docs/verification.md)。此项只影响开发流程。
+
 ## 已验证
 
 - 2026-12-30，在共享仓库内完成 WSL 构建、安装及模拟闭环。Orin 5 包、主控板 1 包，`colcon test-result` 汇总 8 项、0 错误、0 失败，正常下行 19 条、回放 4 条，退出尾帧通过。Orin 63 个文件和主控板 9 个文件的内容与迁移前一致。

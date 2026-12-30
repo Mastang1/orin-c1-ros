@@ -121,7 +121,13 @@ def working_files(root):
     return files
 
 
+def require_windows_git():
+    if os.name != "nt" or os.getenv("WSL_DISTRO_NAME") or os.getenv("WSL_INTEROP"):
+        raise ValueError("Use Git for Windows from Windows PowerShell only.")
+
+
 def staged_files(root):
+    require_windows_git()
     # Use the hook's active index (including GIT_INDEX_FILE for partial commits).
     def git(*args, data=None):
         result = subprocess.run(["git", *args], cwd=root, input=data, capture_output=True)

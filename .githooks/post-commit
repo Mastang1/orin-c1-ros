@@ -1,0 +1,24 @@
+#!/bin/sh
+# Only the shared checkout opts in. A failed post-commit cannot undo a commit.
+set -eu
+sh "$(dirname "$0")/windows-only"
+[ "$(git config --local --bool --get r680a.autoPush)" = true ] || exit 0
+[ "$(git symbolic-ref -q HEAD)" = refs/heads/main ] || exit 0
+
+expected='git@github.com:Mastang1/orin-c1-ros.git'
+if [ "$(git remote get-url --all origin)" != "$expected" ] ||
+   [ "$(git remote get-url --push --all origin)" != "$expected" ] ||
+   [ "$(git config --bool --get remote.origin.mirror)" = true ]; then
+    echo 'R680A: origin mismatch or mirror enabled. Local commit kept, push blocked.' >&2
+    exit 1
+fi
+
+commit=$(git rev-parse --verify HEAD)
+export GIT_TERMINAL_PROMPT=0
+if [ -z "${GIT_SSH_COMMAND:-}" ] && ! git config --get core.sshCommand >/dev/null; then
+    export GIT_SSH_COMMAND="ssh.exe -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15"
+fi
+if ! git push --no-follow-tags --recurse-submodules=no origin "$commit:refs/heads/main"; then
+    echo "R680A: push failed. Local commit $commit kept. Check origin/main before retrying." >&2
+    exit 1
+fi
