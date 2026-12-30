@@ -48,7 +48,7 @@
     {
       "id": "controller_print_and_feedback",
       "status": "wsl_verified",
-      "evidence": "controller_ws/src/controller_gateway 独立包。6 个 GoogleTest 通过，完整写入日志与定时底盘反馈均由 WSL 双端复核。"
+      "evidence": "controller_ws/recipes-ros-controller/src/controller_gateway 独立包。6 个 GoogleTest 通过，完整写入日志与定时底盘反馈均由 WSL 双端复核。"
     },
     {
       "id": "local_loop",
@@ -63,7 +63,7 @@
     {
       "id": "controller_yocto",
       "status": "cross_build_unverified",
-      "evidence": "controller_ws/recipes-ros-controller 和 docs/USER_GUIDE.md。BitBake 2.8.1 解析与本地取源、WSL 原生暂存安装及模拟收发通过。内网 Scarthgap 单包交叉构建、镜像和上板运行待验证。"
+      "evidence": "controller_ws/recipes-ros-controller 和 docs/USER_GUIDE.md。BitBake 2.8.1 解析、取源和 WSL 原生打包、模拟收发、升级、切换及卸载通过。内网 Scarthgap 交叉构建与 ARM64 板端验证待完成。"
     },
     {
       "id": "controller_native_build",

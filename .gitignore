@@ -9,9 +9,9 @@
 /controller_ws/install/
 /controller_ws/log/
 # Accidental colcon output under src
-/controller_ws/src/build/
-/controller_ws/src/install/
-/controller_ws/src/log/
+/controller_ws/recipes-ros-controller/src/build/
+/controller_ws/recipes-ros-controller/src/install/
+/controller_ws/recipes-ros-controller/src/log/
 /orin_ws/src/build/
 /orin_ws/src/install/
 /orin_ws/src/log/

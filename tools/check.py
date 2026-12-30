@@ -126,13 +126,16 @@ def check_docs():
 
 def check_packages():
     names = {}
-    controller = ROOT / "controller_ws/src"
+    layer = ROOT / "controller_ws/recipes-ros-controller"
+    controller = layer / "src"
+    require_plain(layer)
+    require(not (layer.parent / "src").exists(), "旧 controller_ws/src 与配方源码不能共存")
     for local in (ROOT / "log", ROOT / ".wsl", ROOT / ".wsl/deps"):
         require_plain(local)
-    for workspace in (controller.parent, (ROOT / ORIN_SRC).parent):
+    for workspace, source in ((layer.parent, controller), ((ROOT / ORIN_SRC).parent, ROOT / ORIN_SRC)):
         require_plain(workspace)
-        require_plain(workspace / "src")
-        require((workspace / "src").is_dir(), f"缺少本地源码 {workspace}/src")
+        require_plain(source)
+        require(source.is_dir(), f"缺少本地源码 {source}")
         for output in ("build", "install", "log"):
             require_plain(workspace / output)
     for path in sorted(p for tree in (ROOT / ORIN_SRC, controller) for p in tree.rglob("*")):
@@ -157,6 +160,15 @@ def check_packages():
     require(ORIGINAL_PACKAGES <= names.keys(), f"缺失包 {ORIGINAL_PACKAGES - names.keys()}")
     require(names.get("controller_gateway") == controller / "controller_gateway/package.xml",
             "主控板包位置错误或缺失")
+    package = ET.parse(names["controller_gateway"]).getroot()
+    version = package.findtext("version")
+    folder = layer / "controller_gateway"
+    recipe = folder / f"controller-gateway_{version}.bb"
+    require(list(layer.glob("*/*.bb")) == [recipe], "主控板配方位置或版本与 package.xml 不符")
+    for name in ("make_bundle.py", "manage.py", "install.sh", "uninstall.sh", "setup.sh", "README.md"):
+        path = folder / "files/offline" / name
+        require_plain(path)
+        require(path.is_file(), f"缺少控制端离线交付文件 {name}")
     require((REF / "COLCON_IGNORE").is_file(), "参考目录缺少 COLCON_IGNORE")
     print("ROS packages:", ", ".join(sorted(names)))
 

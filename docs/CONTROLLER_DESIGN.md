@@ -4,7 +4,7 @@
 
 **交付状态**　2026-12-30 主控板独立包和 6 个 GoogleTest 用例已在 WSL Humble 编译运行，两个进程通过闭环对照。主控板目标硬件尚未实测。
 
-**实现索引**　`src/controller_gateway.cpp` 第 123 行接收，第 135 行周期反馈。`src/frame_codec.cpp` 第 33 行识别指令，第 80 行编码底盘反馈。路径相对于 `controller_ws/src/controller_gateway/`。
+**实现索引**　`src/controller_gateway.cpp` 第 123 行接收，第 135 行周期反馈。`src/frame_codec.cpp` 第 33 行识别指令，第 80 行编码底盘反馈。路径相对于 `controller_ws/recipes-ros-controller/src/controller_gateway/`。
 
 **本端只做三件事**　按到达顺序接收并打印全部指令字节，提取合规速度作为模拟状态，按固定周期发出底盘反馈。机械臂等指令仅在本地记录收到。实际位置积分、原业务发布都留在 Orin。
 
@@ -24,7 +24,7 @@
 
 ## 2. 工程和 ROS 2 接口
 
-仓库路径为 `controller_ws/src/controller_gateway/`。不放入受保护的 `orin_ws/src/`，不得依赖另一端的工作区。下表均为该新包内的相对路径。
+仓库路径为 `controller_ws/recipes-ros-controller/src/controller_gateway/`。不放入受保护的 `orin_ws/src/`，不得依赖另一端的工作区。下表均为该新包内的相对路径。
 
 | 新建文件 | 应实现的内容 |
 |---|---|
@@ -36,7 +36,7 @@
 | `include/controller_gateway/frame_codec.hpp`、`src/frame_codec.cpp` | 无 ROS 依赖的 `xor_bcc`、大端读写、`classify_command` 和 `encode_feedback`，不导入 Orin 业务代码 |
 | `test/test_frame_codec.cpp`、`test/test_controller_gateway.cpp` | 字节向量、非法输入、速度更新、双写顺序、周期与停止测试。只在 `BUILD_TESTING` 打开时构建 |
 
-安装包只需要本端工程及已声明依赖。不编译车辆驱动、`serial`、`stepper_arm` 或自定义消息包。开发时用 `--base-paths src` 限定各自工作区，交付时两块板各自只含本端源码，直接执行 `colcon build`。
+安装包只需要本端工程及已声明依赖。不编译车辆驱动、`serial`、`stepper_arm` 或自定义消息包。开发时控制端限定 `--base-paths recipes-ros-controller/src`，Orin 限定 `--base-paths src`，交付时两块板各自只含本端源码，直接执行 `colcon build`。
 
 下表是本项目的设计默认值，厂家串口协议没有规定 ROS 话题名、消息类型、QoS 和模拟频率。
 
@@ -48,6 +48,14 @@
 - 两端均用 `std_msgs/msg/UInt8MultiArray`，只用 `data`，`layout.dim` 为空、`data_offset=0`。不加序号、长度、时间戳、确认位或第三个板间话题。Humble 本机的 `share/std_msgs/msg/UInt8MultiArray.msg` 标注此示例类型已弃用。本版为复用现有依赖和透明传字节选用它，两端须同时确认类型可用。
 - 两端请求相同的 `rclcpp::QoS(rclcpp::KeepAll()).reliable().durability_volatile()`。每个方向只允许一个数据源。发现前的消息不回放，不在应用层重发。DDS 资源和阻塞时间受中间件限制，持续积压时必须记录故障，不能宣称绝对无丢包。
 - 默认无需配置。若需换名，启动前在两端使用相同的环境变量 `R680A_FRAME_TX`、`R680A_FRAME_RX`，值须为两个不同的合法绝对话题名。测试先确认匹配，再给业务输入。模拟上行默认 50 Hz，下行没有发送定时器。
+
+### 2.1 内网部署
+
+`controller_ws/recipes-ros-controller/` 整个目录可解压到 `meta-test/`。[配方](../controller_ws/recipes-ros-controller/controller_gateway/controller-gateway_0.1.0.bb) 在 `controller_gateway/` 内用 `${THISDIR}/../src:` 查找 ROS 包。构建和板端安装共用同一份源码，无需改 CMake。保留标准 `ros_ament_cmake` 的包和镜像安装路径。
+
+- `do_deploy` 在 `do_install` 后对可执行文件副本去除调试信息，不改变常规 ROS 软件包。打包器核对版本与 ELF 架构，选取程序、ament 包索引和 `package.xml`，加入安装工具、校验清单及说明，在 `${DEPLOYDIR}` 生成归档与校验文件。Yocto 的 `deploy` 类将它们发布到 `${DEPLOY_DIR_IMAGE}`。
+- 板端用 Python 3.9+ 标准库校验和管理安装。每个版本位于 `/opt/controller/<版本号>-<摘要>/`。持有目录锁时先写入同文件系统临时目录，再切换 `current` 链接。`setup.sh` 把活动目录放在 `AMENT_PREFIX_PATH` 首位。已部署的 Humble 负责动态库和消息类型。
+- 只安装一个手动启动的模拟节点。保留旧版本以供切换，卸载前核对文件集合与摘要，拒绝越界版本名、外来链接或额外文件。板端手册见 [README](../controller_ws/recipes-ros-controller/controller_gateway/files/offline/README.md)。
 
 ## 3. 下行接收与打印
 
@@ -128,12 +136,12 @@ Z = -0.50 反馈   7B 00 00 00 00 00 FE 0C 00 00 00 00 40 00 00 00 00 00 00 00 5
 
 ## 5. 构建与联调
 
-**仅用于隔离模拟。** 在 WSL 直接进入共享仓库的 `controller_ws/`，使用现有 `src/`。实际目标板只带本端源码，禁止从 Orin 或 WSL 复制编译产物。
+**仅用于隔离模拟。** 在 WSL 直接进入共享仓库的 `controller_ws/`，使用 `recipes-ros-controller/src/`。实际目标板只带本端源码，禁止从 Orin 或 WSL 复制编译产物。
 
 ```bash
 cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/controller_ws
 source /opt/ros/humble/setup.bash
-colcon list --base-paths src --names-only
+colcon list --base-paths recipes-ros-controller/src --names-only
 colcon build
 source install/setup.bash
 ros2 pkg prefix controller_gateway

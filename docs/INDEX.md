@@ -7,7 +7,7 @@
 | 查 Orin 允许修改的四个位置、十处写入点及 ROS 接口设计 | [Orin NX 详细设计](ORIN_DESIGN.md) |
 | 查主控板新包结构、逐字节布局、反馈模拟和测试向量 | [主控板详细设计](CONTROLLER_DESIGN.md) |
 | 运行 `bash init.sh loop`、单端构建、手工联调与双板部署 | [使用与部署手册](USER_GUIDE.md) |
-| 在已有 meta-test 层构建 controller-gateway 和加入镜像 | [Yocto Scarthgap 部署](USER_GUIDE.md#主控板用-yocto-scarthgap-交叉构建) |
+| 导入 meta-test 层、构建离线包、安装及卸载 | [Yocto Scarthgap 部署](USER_GUIDE.md#主控板用-yocto-scarthgap-交叉构建) · [板端 README](../controller_ws/recipes-ros-controller/controller_gateway/files/offline/README.md) |
 | 查厂家源码包、手册页码与校验清单 | [资料来源](references.md) |
 | 对照厂家虚拟串口、检查原始调用点、测试样本及验收结果 | [检查与验收](verification.md) |
 | 查看已经完成和待验证的工作 | [当前进度](../progress.md) · [功能清单](../features.json) |

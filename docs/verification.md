@@ -105,7 +105,7 @@ WSL Ubuntu 22.04.5 x86_64、ROS 2 Humble、`rclcpp 16.0.21`、`rmw_fastrtps_cpp 
 
 ### 2026-12-30 控制器命名迁移回归
 
-WSL Ubuntu 22.04 x86_64、Humble，全部使用 `ROS_LOCALHOST_ONLY=1`。下表的日志均位于本机共享仓库的 `log/`，不随源码提交。旧控制端构建目录保存在 `.wsl/previous-board/`，新控制器从干净的 `controller_ws/src/` 构建。
+WSL Ubuntu 22.04 x86_64、Humble，全部使用 `ROS_LOCALHOST_ONLY=1`。下表的日志均位于本机共享仓库的 `log/`，不随源码提交。旧控制端构建目录保存在 `.wsl/previous-board/`，新控制器从干净的工作区构建。
 
 | 运行方式 | 结果 | 本机日志 |
 |---|---|---|
@@ -215,3 +215,16 @@ python3 tools/verify_loop.py --vendor "$vendor_ws/install/turn_on_wheeltec_robot
 | 紧接上一行，机械臂值原样重复 | 0 条 |
 
 [通信改造需求](REQUIREMENTS.md) · [使用与部署手册](USER_GUIDE.md)
+
+## 主控板离线安装包回归
+
+2026-12-30，在 WSL Ubuntu 22.04 x86_64 和 Humble 上验证，仅连接本机隔离模拟域。源码迁移后先在根目录执行 `bash init.sh loop`，再执行 `python3 -B tools/test_offline.py -v`。测试在仓库的 `.wsl/` 中创建隔离安装目录，无需管理员权限或修改系统 ROS。
+
+| 检查 | 本机结果 |
+|---|---|
+| 新路径的 colcon 构建和闭环 | 域 98，控制端测试汇总 8 项通过。177 条反馈，原始时钟 50.01 Hz，19 次正常写入和 4 次回放通过。见本地 `log/loop-4n6xskkb/`。构建出现 WSL 时钟偏差警告 |
+| 配方与部署任务 | 用 BitBake 2.8.1 的解析和取源接口加载 Scarthgap 上游类，校验两份本地输入。用 x86_64 工具链在解包的源码上原生编译，执行展开的安装和部署函数，核对归档与 SHA-256 |
+| 离线包启动 | 域 99，解压、安装、加载 `setup.sh`、确认 ROS 包前缀，运行节点并发送 11 字节零速帧。RX 正确，收到 10 条 24 字节反馈，退出码 0，卸载后安装目录为空。见本地 `log/yocto-offline-bb-6adaye3v.log` |
+| 离线管理测试 | 4 组通过。覆盖重复安装、同版本不同内容切换、回退、卸载、损坏包、非本包文件与链接、越界版本、架构不符及重复打包一致性 |
+
+内网验收须在已有层运行 `bitbake controller-gateway`，核对实际 `MACHINE`、`TARGET_ARCH`、校验文件和 [部署步骤](USER_GUIDE.md#主控板用-yocto-scarthgap-交叉构建)。记录 ARM64 板上运行、切换和卸载结果。WSL 未执行内网完整任务图，未验证实板或真车。

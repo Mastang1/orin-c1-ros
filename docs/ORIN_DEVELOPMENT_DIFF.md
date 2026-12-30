@@ -55,7 +55,7 @@ Windows 源码根目录为 `C:\tangyapeng\wsl_workspace\_car_wsl_development\ori
 
 厂家整车包 `Orin_wheleltec_ros2_src_20261210.zip` 的 `src/` 下有 45 个一级目录。最初从中选取底盘驱动、原车消息及两个依赖，共 50 个文件。另从 `Orin_wheeltec_stepper_arm_src_20261210.zip` 选取机械臂的 11 个文件。两份原包均位于 `references/archives/`。可按[来源说明](references.md)和[文件清单](../references/manifest.json)核对原包成员及 SHA-256。
 
-整车包中未导入的导航、SLAM、雷达等目录不计作删除。独立的 [模拟主控板](../controller_ws/src/controller_gateway/) 也不计入本表。
+整车包中未导入的导航、SLAM、雷达等目录不计作删除。独立的 [模拟主控板](../controller_ws/recipes-ros-controller/src/controller_gateway/) 也不计入本表。
 
 <details>
 <summary>展开完整清单 · 63 个文件逐项标色</summary>

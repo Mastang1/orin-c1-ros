@@ -43,7 +43,11 @@ for side in controller orin; do
             dep="$root/.wsl/deps/opt/ros/humble"
             export CMAKE_PREFIX_PATH="$dep${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
         fi
-        colcon build --base-paths src --parallel-workers 2
+        sources=src
+        if [[ "$side" == controller ]]; then
+            sources=recipes-ros-controller/src
+        fi
+        colcon build --base-paths "$sources" --parallel-workers 2
         if [[ "$side" == controller && "$1" == loop ]]; then
             colcon test --return-code-on-test-failure
             colcon test-result --verbose
