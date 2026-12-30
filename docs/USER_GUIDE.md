@@ -342,9 +342,21 @@ ros2 pkg executables controller_gateway
 ros2 run controller_gateway controller_gateway_node
 ```
 
-若镜像有自己的 Humble 初始化命令，替换 `source` 那一行。包前缀应指向 `current` 或其对应版本目录。应看到 `Simulation only` 和 50 Hz TX。按板端 README 在隔离域验证零速 RX，再用 Ctrl+C 停止。不可同时加载其他控制端的安装。
+若镜像有自己的 Humble 初始化命令，替换 `source` 那一行。包前缀应指向 `current` 或其对应版本目录。应看到 `Simulation only` 和 50 Hz TX。前台运行时按 Ctrl+C 停止。验证零速 RX 见第 4 步的“单独看控制器收帧”。不可同时加载其他控制端的安装。
 
-**E. 更新与卸载。** 先停止节点。新包在新目录解压、校验、安装。安装器以版本号和内容摘要区分重复构建，切换 `current` 并保留旧版本。回退和卸载步骤见下文与同目录 README。
+**单串口测试**　先加载 Humble 和控制端环境并设置上面的本机域，跳过前台启动命令。直接在后台启动节点，保存它的进程号。按 Ctrl+C 结束测速后再执行最后一行。
+
+```sh
+"${CONTROLLER_ROOT:-/opt/controller}/current/lib/controller_gateway/controller_gateway_node" >/dev/null 2>&1 &
+pid=$!
+ros2 topic echo /controller/out/feedback_frame --once
+ros2 topic hz /controller/out/feedback_frame
+kill "$pid"
+```
+
+预期每帧 24 字节，频率约 50 Hz。单独复制新版 README 时放在旧包之外，覆盖旧包内的文件会导致校验失败。
+
+**E. 更新与卸载。** 先停止节点。新包在新目录解压、校验、安装。安装器以版本号和内容摘要区分重复构建，切换 `current` 并保留旧版本。回退和卸载步骤见下文“回退”。
 
 ### 6. 两块目标板分别原生构建
 
@@ -424,6 +436,7 @@ export R680A_FRAME_RX=/wheeltec/frame_rx
 
 ## 更新记录
 
+- 2026-12-30　精简板端 README，补充单串口后台运行、反馈测速和停止步骤。已有安装可直接使用。
 - 2026-12-30　修正 Windows 子目录打包命令，保留 Linux 所需的 LF 换行。若自行导出过 CRLF 版，请用本节的新命令重新导出。
 - 2026-12-30　配方与源码改用内网 `meta-test/recipes-ros-controller/` 布局。新增板端离线包、完整性与架构检查、独立安装、手动切换、卸载及同目录 README。Orin 和主控板业务代码未变。
 - 2026-12-30　新增主控板 Scarthgap 离线配方，同步说明 `meta-test` 目录布局、单包编译、镜像集成、手动启动和回退。原有 `colcon` 构建和两端通信保持不变。

@@ -12,6 +12,7 @@ Git 操作只在 Windows PowerShell 中用 Git for Windows 执行。共享仓库
 
 ## 已验证
 
+- 2026-12-30，[板端 README](controller_ws/recipes-ros-controller/controller_gateway/files/offline/README.md) 和手册已同步单串口测试步骤。README 命令通过 shell 语法检查，未重新打包。
 - 2026-12-30，复现 Windows Git 从子树归档时默认转成 CRLF。用 `git -c core.autocrlf=false archive` 导出的内网包共 17 个文件，逐个与工作区字节一致，两个安装管理脚本均有执行位。
 - 2026-12-30，主控板导入包根目录改为 `recipes-ros-controller/`，对应内网 `meta-test/`。主控板源码移至其中的 `src/controller_gateway/`，配方位于 `controller_gateway/`。WSL 原构建缓存归档到 `.wsl/controller-build-a61c543/`。双端闭环、BitBake 解析和离线取源、原生打包、安装收发、回退与卸载通过。[验收记录](docs/verification.md#主控板离线安装包回归)。
 - 2026-12-30，新增[主控板 Scarthgap 配方和部署说明](docs/USER_GUIDE.md#主控板用-yocto-scarthgap-交叉构建)。在 WSL 用 BitBake 2.8.1 的解析和取源接口加载上游 Scarthgap 类，离线解包 9 个文件与源码逐字节一致。用本机 x86_64 Humble 和 CMake 编译，暂存安装及 ament 索引检查通过。本机域 92 的 `ros2 run` 收到 11 字节零速帧，测试端收到 10 条 24 字节反馈，退出码 0。记录见本地 `log/yocto-staged-bb-msi5h1ob.log`。独立 `colcon` 回归 8 项通过，构建有 WSL 时钟偏差警告。
