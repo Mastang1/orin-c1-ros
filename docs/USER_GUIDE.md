@@ -36,6 +36,7 @@ bash init.sh loop
 | WSL 仓库 | `/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development` |
 | Orin 开发工作区 | [orin_ws/](../orin_ws/) 下的 `src/` 含 5 个包。安装位置为 `orin_ws/install/` |
 | 主控板开发工作区 | [controller_ws/](../controller_ws/) 下的 `src/` 只有 `controller_gateway`。安装位置为 `controller_ws/install/` |
+| 主控板 Yocto 交付 | [Scarthgap 配方](../controller_ws/recipes-ros-controller/controller-gateway/controller-gateway_0.1.0.bb) 与 `src/` 一起放到 `meta-test/controller_ws/`。详见[交叉构建步骤](#主控板用-yocto-scarthgap-交叉构建) |
 | Orin 适配器 | `orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp`。原业务在同目录 `wheeltec_robot.cpp` |
 | Orin 改动核对 | [开发更新对比](ORIN_DEVELOPMENT_DIFF.md)提供彩色目录树、逐行差异和收发样例。核对实际驱动时，先查包前缀，再看启动日志中的 `(no UART)` |
 | 主控板入口与协议 | `controller_ws/src/controller_gateway/src/` 下的 `main.cpp`、`controller_gateway.cpp` 和 `frame_codec.cpp` |
@@ -48,7 +49,7 @@ Windows 和 WSL 直接读写同一份源码。后续所有本机操作从上述�
 ```text
 _car_wsl_development/
 ├── orin_ws/        src/    build/    install/    log/
-├── controller_ws/  src/    build/    install/    log/
+├── controller_ws/  src/    recipes-ros-controller/    build/    install/    log/
 ├── log/            双端闭环记录
 ├── .wsl/           本机依赖与迁移前的构建记录
 ├── docs/           使用、设计与验收说明
@@ -265,6 +266,81 @@ git archive --format=tar.gz -o ".wsl/packages/R680A-Controller-src-$rev.tar.gz" 
 
 ## 目标板部署
 
+### 主控板用 Yocto Scarthgap 交叉构建
+
+这条路径只交付模拟控制器。开发时仍可按第 3 步用 `colcon`。Yocto 构建机从 `meta-ros` 获取交叉编译依赖，目标板从镜像加载 Humble。两条路径共用同一份源码。无需新建 layer、修改官方 `meta-ros` 或配置开机服务。
+
+**1. 把完整的源码目录带入内网。** 在 Windows 仓库根目录用 PowerShell 导出已提交的 `controller_ws/`。前面的 `Controller-src` 包只有 `src/`，不含配方。
+
+```powershell
+$rev = git rev-parse --short HEAD
+New-Item -ItemType Directory -Force -Path .wsl/packages | Out-Null
+git archive --format=tar.gz -o ".wsl/packages/controller_ws-yocto-$rev.tar.gz" HEAD controller_ws
+```
+
+将压缩包传到内网。在已有 `meta-test/` 的根目录解压，首次解压前确认没有同名工作目录。也可直接复制 `controller_ws/`，排除 `build/`、`install/` 和 `log/`。最终布局如下。
+
+```text
+meta-test/
+├── conf/layer.conf
+└── controller_ws/
+    ├── recipes-ros-controller/controller-gateway/controller-gateway_0.1.0.bb
+    └── src/controller_gateway/
+        ├── package.xml
+        ├── CMakeLists.txt
+        ├── include/
+        ├── src/
+        └── test/
+```
+
+**2. 让现有层找到配方。** 默认的 `recipes-*/*/*.bb` 只从层根目录查找。若 `BBFILES` 还未覆盖上图的嵌套目录，在 `meta-test/conf/layer.conf` 中追加一次，保留原有设置。
+
+```bitbake
+BBFILES += "${LAYERDIR}/controller_ws/recipes-ros-controller/*/*.bb"
+```
+
+**3. 单独构建。** 进入内网已经初始化的 Scarthgap 构建环境，沿用目标板的 `MACHINE` 和 Humble 配置。
+
+```bash
+bitbake-layers show-layers
+bitbake-layers show-recipes controller-gateway
+bitbake -e controller-gateway | grep -E '^(ROS_DISTRO|ros_prefix|SRC_URI|S|DEPENDS)='
+bitbake controller-gateway
+oe-pkgdata-util list-pkg-files controller-gateway
+```
+
+确认配方来自 `meta-test`，`ROS_DISTRO="humble"`，`SRC_URI="file://controller_gateway"`。[配方](../controller_ws/recipes-ros-controller/controller-gateway/controller-gateway_0.1.0.bb) 通过 `FILESEXTRAPATHS` 找到同一工作区的 `src/`，将包解到 `${WORKDIR}/controller_gateway` 后用 `ros_ament_cmake` 构建。修改源码后重新同步该目录并重跑 BitBake，无需另存源码或修改 `SRCREV`。
+
+本包取源不访问网络。依赖由内网已有的 `meta-ros-common`、`meta-ros2`、`meta-ros2-humble` 和缓存提供。若提示 `Nothing PROVIDES`，核对构建环境中的 `ament-cmake-native`、`rclcpp`、`rcl-interfaces`、`std-msgs`。板上已装的库无法替代交叉编译用的 sysroot。配方按 `package.xml` 的 `UNLICENSED` 使用 `LICENSE = "CLOSED"`。
+
+查看包清单，至少应包含下列节点和 ament 索引。缺少任一项时先检查 `do_install` 日志和 `ros_prefix`。
+
+```text
+/opt/ros/humble/lib/controller_gateway/controller_gateway_node
+/opt/ros/humble/share/ament_index/resource_index/packages/controller_gateway
+```
+
+**4. 按需加入镜像。** 单包编译不会修改已部署的系统。在目标镜像的 `.bb` 或 `.bbappend` 中追加下行。临时验证也可写入构建目录的 `conf/local.conf`，此时会影响该配置下的其他镜像。
+
+```bitbake
+IMAGE_INSTALL:append = " controller-gateway"
+```
+
+用内网实际镜像名替换 `<image>` 后执行 `bitbake <image>`，核对生成的镜像清单中有 `controller-gateway`，再按原有流程部署该镜像。
+
+**5. 上板手动启动。** 保留现有 Humble 运行环境和 ROS 2 CLI。先停掉旧控制器，新开终端，勿加载另一个 `controller_ws/install/setup.bash`。下面使用目标板本机域做单机验证。若镜像没有 `setup.bash`，使用内网已验证的 Humble 环境初始化命令。
+
+```bash
+source /opt/ros/humble/setup.bash
+export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
+unset R680A_FRAME_TX R680A_FRAME_RX
+ros2 pkg prefix controller_gateway
+ros2 pkg executables controller_gateway
+ros2 run controller_gateway controller_gateway_node
+```
+
+预期包前缀为 `/opt/ros/humble`，程序名为 `controller_gateway_node`。启动即打印 `Simulation only` 和 50 Hz 的 TX 反馈。按第 4 步的“单独看控制器收帧”在同板第二个终端发送测试帧，确认 RX 结果后按 Ctrl+C 停止。跨板时改按第 7 步设置网络和域。镜像内置的控制端仅加载系统 Humble，Orin 加载自己的工作区。
+
 ### 6. 两块目标板分别原生构建
 
 以下安装目录仅为两块独立目标板的示例，已有部署可保留原有路径。WSL 开发和测试始终使用前述共享目录。每块板只需要对应的源码包。先把压缩包放到该板的 `$HOME` 下。包内只有 `src/`，不含编译产物。以下上板步骤待用实际设备验证。
@@ -313,9 +389,11 @@ done
 
 ### 7. 跨板模拟联调
 
-仅在与真车隔离的网络中运行，两端先确认没有旧驱动或其他控制端。新终端分别加载 Humble 和本板 `install/setup.bash`。两板先执行 `unset R680A_FRAME_TX R680A_FRAME_RX`，再执行 `export ROS_LOCALHOST_ONLY=0 ROS_DOMAIN_ID=68`，核对中间件和网络发现。按第 4 步的顺序仅执行各板对应的 `ros2 run` 行。不要再执行第 4 步的仅本机设置。核对双方端点、字节、反馈和退出顺序，记录板型、架构、提交、安装路径和实测日志。
+仅在与真车隔离的网络中运行，两端先确认没有旧驱动或其他控制端。新终端加载 Humble，使用原生构建的板再加载本板 `install/setup.bash`。使用 Yocto 镜像的控制端直接核对包前缀为 `/opt/ros/humble`。两板先执行 `unset R680A_FRAME_TX R680A_FRAME_RX`，再执行 `export ROS_LOCALHOST_ONLY=0 ROS_DOMAIN_ID=68`，核对中间件和网络发现。按第 4 步的顺序仅执行各板对应的 `ros2 run` 行。不要再执行第 4 步的仅本机设置。核对双方端点、字节、反馈和退出顺序，记录板型、架构、提交、安装路径和实测日志。
 
 ## 回退
+
+Yocto 镜像部署时，先停止模拟节点，再恢复上一个已验证的镜像。若要从后续镜像移除该包，撤销本次的 `IMAGE_INSTALL` 追加项并重建。仅在移走配方目录时撤销对应的 `BBFILES` 条目，保留 `meta-test` 原有设置。
 
 先停止 Orin，确认尾帧后停止主控板。WSL 关闭终端即可退出运行环境。板端使用独立版本目录时，新开终端重新加载 Humble 和上一版 `install/setup.bash`。用 `ros2 pkg prefix` 核对路径后再恢复原部署。不要将原厂串口版接入模拟闭环。
 
@@ -328,6 +406,7 @@ export R680A_FRAME_RX=/wheeltec/frame_rx
 
 ## 更新记录
 
+- 2026-12-30　新增主控板 Scarthgap 离线配方，同步说明 `meta-test` 目录布局、单包编译、镜像集成、手动启动和回退。原有 `colcon` 构建和两端通信保持不变。
 - 2026-12-30　控制器包和节点改为 `controller_gateway`，程序改为 `controller_gateway_node`。两端改用控制器视角的默认帧话题。Orin 包、启动命令及业务话题保留。同步更新控制器源码包导出、部署、回退、单端收帧和双端回归步骤。
 
 - 2026-12-30　Git 统一由 Windows PowerShell 执行，`main` 提交后自动推送至 GitHub。源码打包命令也改为 PowerShell。Windows 检查会先排除构建输出，再判断文件类型，避免访问日志中的 Linux 链接。两端 ROS 2 源码和部署步骤未变，无需重新上板。

@@ -12,6 +12,7 @@ Git 操作只在 Windows PowerShell 中用 Git for Windows 执行。共享仓库
 
 ## 已验证
 
+- 2026-12-30，新增[主控板 Scarthgap 配方和部署说明](docs/USER_GUIDE.md#主控板用-yocto-scarthgap-交叉构建)。在 WSL 用 BitBake 2.8.1 的解析和取源接口加载上游 Scarthgap 类，离线解包 9 个文件与源码逐字节一致。用本机 x86_64 Humble 和 CMake 编译，暂存安装及 ament 索引检查通过。本机域 92 的 `ros2 run` 收到 11 字节零速帧，测试端收到 10 条 24 字节反馈，退出码 0。记录见本地 `log/yocto-staged-bb-msi5h1ob.log`。独立 `colcon` 回归 8 项通过，构建有 WSL 时钟偏差警告。
 - 2026-12-30，控制端已迁移到 `controller_ws/src/controller_gateway/`。旧构建产物归档在 `.wsl/previous-board/`。Orin 仅修改自研适配器的两个默认话题常量，保留全部业务逻辑。新默认端点、隔离重映射、单端 RX 打印、退出尾帧、断流回放和厂家 PTY 逐字节对照均通过。控制端测试汇总 8 项通过。详见[命名迁移回归记录](docs/verification.md#2026-12-30-控制器命名迁移回归)。
 
 - 2026-12-30，在共享仓库内完成 WSL 构建、安装及模拟闭环。Orin 5 包、主控板 1 包，`colcon test-result` 汇总 8 项、0 错误、0 失败，正常下行 19 条、回放 4 条，退出尾帧通过。Orin 63 个文件和主控板 9 个文件的内容与迁移前一致。
@@ -22,5 +23,6 @@ Git 操作只在 Windows PowerShell 中用 Git for Windows 执行。共享仓库
 
 ## 待验证与已知限制
 
+- 本机未接入内网 `meta-test` 构建环境。完整的 `bitbake controller-gateway`、ARM64 镜像集成及板上手动运行仍待验证。
 - 两块实板分别原生构建、网络发现及跨板收发仍待验证。本次未接硬件、未拉取 IPC-SHM。状态见[功能清单](features.json)。
 - 本机 `nav2_msgs` 使用仓库内的 `.wsl/deps/`，不随源码交付。WSL 存在时钟差异，原厂退出路径偶发上下文日志。详见手册。项目 Codex 钩子信任状态需在具体客户端确认。

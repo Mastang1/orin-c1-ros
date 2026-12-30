@@ -61,6 +61,11 @@
       "evidence": "Orin NX 待在干净工作区用同一提交中本端的源码执行 colcon build、加载安装并验证运行，禁止为上板修改源码。"
     },
     {
+      "id": "controller_yocto",
+      "status": "cross_build_unverified",
+      "evidence": "controller_ws/recipes-ros-controller 和 docs/USER_GUIDE.md。BitBake 2.8.1 解析与本地取源、WSL 原生暂存安装及模拟收发通过。内网 Scarthgap 单包交叉构建、镜像和上板运行待验证。"
+    },
+    {
       "id": "controller_native_build",
       "status": "unverified",
       "evidence": "主控板待在干净工作区用同一提交中本端的源码执行 colcon build、加载安装并验证运行，禁止为上板修改源码。"
