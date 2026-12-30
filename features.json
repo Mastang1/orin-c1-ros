@@ -51,6 +51,11 @@
       "evidence": "controller_ws/recipes-ros-controller/src/controller_gateway 独立包。6 个 GoogleTest 通过，完整写入日志与定时底盘反馈均由 WSL 双端复核。"
     },
     {
+      "id": "controller_ipcs",
+      "status": "planned",
+      "evidence": "需求 IPCS-01 和 docs/CONTROLLER_DESIGN.md 第 6 节。已核对本地驱动接口，实板分发和实际报文上行尚未实现。"
+    },
+    {
       "id": "local_loop",
       "status": "verified",
       "evidence": "tools/verify_loop.py 验证默认话题与重映射、虚拟串口 19 次写入及断流回放 4 次写入。controller_gateway 实测速度、电压、收帧日志与退出尾帧均通过。"

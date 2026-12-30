@@ -2,6 +2,8 @@
 /install/
 /log/
 /.wsl/
+# Local IPCS driver checkout, independently versioned.
+/src/ipcs_new/
 /orin_ws/build/
 /orin_ws/install/
 /orin_ws/log/

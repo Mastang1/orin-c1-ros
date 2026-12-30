@@ -14,7 +14,7 @@
 
 ## 项目目标
 
-在 WSL Ubuntu 22.04、ROS 2 Humble 中验证 Orin NX 与模拟主控板的通信闭环。
+保留 WSL Ubuntu 22.04、ROS 2 Humble 双端模拟闭环。下一阶段在主控板 `controller_gateway` 中开发 IPCS 下行分发和真实报文上行。
 先读[进度](progress.md)。项目范围、原始帧兼容要求与验收条件统一维护在[通信改造需求](docs/REQUIREMENTS.md)。
 按[文档索引](docs/INDEX.md)查阅相关资料。部署步骤见[使用手册](docs/USER_GUIDE.md)。
 
@@ -31,11 +31,35 @@ bash init.sh loop
 ## 唯一工作区
 
 - 本机所有项目操作都以 `/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development` 为根目录。Windows 对应 `C:\tangyapeng\wsl_workspace\_car_wsl_development`，两者访问同一份文件。后续会话先确认当前路径，再从这里读取、编辑、构建、安装、运行、测试、打包及提交。
-- 两端使用并列的真实目录 `orin_ws/` 和 `controller_ws/`。源码分别为 `orin_ws/src/` 和 `controller_ws/recipes-ros-controller/src/`。控制端直接向内网 meta-test 层交付 `recipes-ros-controller/`，配方放在该目录下的 `controller_gateway/`。禁止在仓库根恢复 `src/`，禁止在 WSL 主目录、缓存或临时目录另建开发工作区，禁止用外部源码软链接或路径变量重定向工作区。
+- 两端使用并列的真实目录 `orin_ws/` 和 `controller_ws/`。源码分别为 `orin_ws/src/` 和 `controller_ws/recipes-ros-controller/src/`。控制端直接向内网 meta-test 层交付 `recipes-ros-controller/`，配方放在该目录下的 `controller_gateway/`。仓库根 `src/` 仅允许可选的本地参考目录 `src/ipcs_new/`，不得恢复根目录 ROS 工程。禁止在 WSL 主目录、缓存或临时目录另建开发工作区，禁止用外部源码软链接或路径变量重定向工作区。
 - 在根目录执行 `bash init.sh build` 构建两端，或执行 `bash init.sh loop` 构建并运行模拟闭环。手工构建须进入对应的 `orin_ws/` 或 `controller_ws/`，不得在根目录或任何 `src/` 内直接执行 `colcon build`。每端的 `build/`、`install/`、`log/` 只放在本端工作区内。启动前只加载本仓库的新安装并核对包前缀。
 - 共享闭环记录放在根目录 `log/`。仅本机使用的依赖和迁移前构建记录保存在 `.wsl/`。上述生成物不提交、不打包上板。清理时先确认真实路径和文件性质，不得删除源码或跟随链接清理。未经明确授权，保留共享目录中的现有内容。
 - Orin 驱动入口为 `orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp`。原车消息、串口和 Ackermann 依赖、机械臂应用分别位于 `orin_ws/src/wheeltec_robot_msg/`、`orin_ws/src/depend/`、`orin_ws/src/stepper_arm/`。主控板包为 `controller_ws/recipes-ros-controller/src/controller_gateway/`。
 - `references/` 保存原始交付物和校验清单。清单内的 `src/` 是厂家原路径，检查时映射到 `orin_ws/src/`，不得改写清单。`tools/` 放可重复执行的检查。实际目标板独立部署规则见下文。
+
+## 文件地图
+
+| 任务 | 从哪里读 |
+|---|---|
+| Orin 串口替换与边界检查 | `orin_ws/src/turn_on_wheeltec_robot/src/{wheeltec_robot.cpp,ros_frame_port.cpp}`、`tools/check_orin.py` |
+| 控制端 ROS 2 接口 | `controller_ws/recipes-ros-controller/src/controller_gateway/` 下的 `include/controller_gateway/controller_gateway.hpp` 和 `src/controller_gateway.cpp`。下行看 `on_command`，上行模拟看 `on_feedback_timer`，退出看 `stop` |
+| 帧分类、模拟编码与测试 | 同一包的 `src/frame_codec.cpp`、`test/test_frame_codec.cpp`、`test/test_controller_gateway.cpp`。跨端测试在 `tools/verify_loop.py` |
+| 内网构建和离线交付 | `controller_ws/recipes-ros-controller/controller_gateway/controller-gateway_0.1.0.bb` 与同目录 `files/offline/` |
+| IPCS 接入范围与顺序 | [需求 IPCS-01](docs/REQUIREMENTS.md#ipcs-01) 和 [主控板后续计划](docs/CONTROLLER_DESIGN.md#ipcs-plan) |
+
+### IPCS 本地源码
+
+`src/ipcs_new/` 是用户复制的独立 Git 仓库，以下路径相对该目录。仅在本机查阅，不向父仓库提交源码或 gitlink，不将其加入 colcon 扫描或自动打包。没有该目录的检出仍应能运行 WSL 模拟。
+
+| 路径 | 用途 |
+|---|---|
+| `README.rst` | NXP IPCF Linux 共享内存驱动、平台配置和并发约束 |
+| `ipcs_cores/mpu/ipc-shm.h`、`ipc-shm.c` | 实例和通道配置、初始化、就绪检查、缓冲区、发送、接收回调、轮询与释放 |
+| `ipcs_cores/mpu/ipc-queue.h`、`ipc-queue.c` | 底层队列和描述符读写 |
+| `mpu/os_uio/`、`mpu/os_cdev/` | Linux 用户态适配与各自的 `libipc-shm.a` 构建入口，具体后端待板级确认 |
+| `mpu/Makefile`、`mpu/os_kernel/`、`mpu/hw/` | 内核模块、Linux 驱动接口与 SoC 适配 |
+| `mpu/test/sample_user/` | `sample.c` 展示收发，`ipcf_Ip_Cfg.h` 和 `ipcf_Ip_Cfg_*.c` 展示通道配置，`Makefile` 展示链接方式 |
+| `mpu/test/sample_multi_instance_user/` | 多实例示例。示例通道、地址和中断号不得直接当作本车配置 |
 
 ## 工程约束
 
@@ -46,7 +70,7 @@ bash init.sh loop
 4. 只替换通信边界。原事件、周期和条件控制发送。每次原 `write` 都在同一调用内发布一条下行消息，禁止另设发送定时器、合并、补发或去重。保持业务话题、类型、单位、组帧、校验和解析流程。
 5. 每次原始写入的长度、每个字节和先后次序都属于兼容性要求。发现异常先记录并复现。
 6. 上行数据按序还原为字节流，原读取点逐字节消费。不得在订阅回调中另行解析或发布业务结果。模拟反馈周期只控制模拟数据源。
-7. 主控板在 IPC-SHM 边界只打印所有数据。禁止拉取或链接 IPC-SHM，禁止访问共享内存或连接 CM7。
+7. 当前 WSL 模拟路径只打印并定时反馈，不链接 IPC-SHM、不访问共享内存或 CM7。后续实板路径按 IPCS-01 实现分发与真实上行，禁止混入模拟回包。未经确认不得套用示例板配置。
 8. 板间默认话题以控制器为参照。下行 `/controller/in/command_frame`，上行 `/controller/out/feedback_frame`。更改端点时在空闲本机域补跑手册中的 `python3 tools/verify_loop.py --default-topics`。本地测试仅使用模拟端。运行前确认测试域和设备隔离，避免启动原厂真车驱动。
 9. 修改前后运行检查，区分静态检查、编译、双节点实测和实车验证。证据不足时保留待验证状态。
 10. 修改功能时一起更新测试与进度。基线清单只随明确的厂家版本更新而更新。
@@ -63,7 +87,7 @@ bash init.sh loop
 
 - 两端独立交付。WSL 验证过的同一提交分别在 Orin NX 和主控板原生构建。只带对应端源码及必要的接口包，禁止复制另一台机器的 `build/`、`install/` 或 `log/`。
 - 在目标板加载 ROS 2 Humble 和已声明依赖后，干净工作区必须能直接 `colcon build` 完成编译与安装。禁止改源码、构建文件、硬编码路径或手工拷库。参数和话题映射通过启动参数或配置传入。
-- 主控板已部署 Humble。从空工作区新建最小 ROS 2 工程，不依赖整车、串口库或另一端的构建产物。仅用两个应用话题传原始帧，下行收指令，上行发反馈。机械臂等收帧确认写本地日志，不新增确认话题或修改帧。
+- 主控板已部署 Humble。从空工作区新建最小 ROS 2 工程，不依赖整车、串口库或另一端的构建产物。仅用两个应用话题传原始帧，下行收指令，上行发反馈。当前模拟端在日志确认收到机械臂等指令。后续实板端按路由分发，不新增确认话题或修改帧。
 - 发布前按[双板验收](docs/verification.md)分别记录提交、板型、架构、命令、安装路径和双向实测结果。缺少任一板的证据时，该板保持待验证。
 - 每次更新都同步修改[使用与部署手册](docs/USER_GUIDE.md)并一起提交。用面向操作者的步骤说明功能、目录、依赖、构建安装、启动路径与机制、验收和回退。若部署步骤未变，注明本次更新的影响。不得只改日期。
 

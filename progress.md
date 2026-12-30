@@ -6,6 +6,16 @@
 
 本机只使用 `/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development`。`orin_ws/src/` 与 `controller_ws/recipes-ros-controller/src/` 为真实源码目录，构建和安装各自独立。根目录 `log/` 保存模拟闭环日志，`.wsl/previous-src/` 保存迁移前的生成物。
 
+## 下一阶段 · IPCS-01
+
+[需求](docs/REQUIREMENTS.md#ipcs-01) · [接入计划与验收](docs/CONTROLLER_DESIGN.md#ipcs-plan) · [本地文件地图](AGENTS.md#文件地图)
+
+- [x] 登记 `src/ipcs_new/` 独立源码目录，核对用户态驱动 API 与示例。当前 `controller_gateway` 仍在模拟运行。
+- [ ] 与 BSP、CM7 端核对通道、内存布局和实际报文映射，确定库与模块的交付方式。
+- [ ] 实现控制端 IPCS 生命周期和下行分发，覆盖六类指令、重复帧和退出尾帧。
+- [ ] 接入真实上行，实板禁用模拟定时器。验证断流无伪帧、恢复不重放。
+- [ ] 完成 WSL 隔离回归、内网构建和主控板与 CM7 双向逐帧对照。
+
 ## 版本同步
 
 Git 操作只在 Windows PowerShell 中用 Git for Windows 执行。共享仓库使用 [GitHub](https://github.com/Mastang1/orin-c1-ros) 的 `main`。每次更新通过检查后提交，由本地钩子自动推送，随后核对两端提交号。详见[钩子设置与失败重试](docs/verification.md)。此项只影响开发流程。

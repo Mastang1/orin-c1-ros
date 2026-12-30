@@ -1,10 +1,12 @@
 """Exercise the proposed port and illegal changes entirely in memory."""
 
+import tempfile
 import unittest
+from pathlib import Path
 
 from check_orin import (
     CMAKE, DRIVER, EDITS, HEADER, MANIFEST, PORT_CPP, PORT_H, PORT_INCLUDE,
-    ROOT, verify, working_files,
+    ROOT, check_local_ipcs, verify, working_files,
 )
 
 
@@ -39,6 +41,24 @@ class OrinBoundaryTest(unittest.TestCase):
         self.assertNotEqual(data, files[path], path)
         with self.assertRaisesRegex(ValueError, reason):
             verify({**files, path: data})
+
+    def test_optional_ipcs_reference_is_local_only(self):
+        logs = ROOT / "log"
+        logs.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="ipcs-layout-", dir=logs) as tmp:
+            root = Path(tmp)
+            check_local_ipcs(root)
+            header = root / "src/ipcs_new/ipcs_cores/mpu/ipc-shm.h"
+            header.parent.mkdir(parents=True)
+            with self.assertRaisesRegex(ValueError, "ipc-shm.h"):
+                check_local_ipcs(root)
+            header.touch()
+            check_local_ipcs(root)
+            with self.assertRaisesRegex(ValueError, "超出许可范围"):
+                verify({**self.port, header.relative_to(root).as_posix(): b""})
+            (root / "src/turn_on_wheeltec_robot").mkdir()
+            with self.assertRaisesRegex(ValueError, "只允许"):
+                check_local_ipcs(root)
 
     def test_only_complete_snapshots(self):
         self.assertEqual(verify(self.original), "vendor")

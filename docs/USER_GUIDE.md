@@ -15,7 +15,7 @@ bash init.sh loop
 
 ## 功能与边界
 
-下行把每次串口写入换成一条 ROS 2 消息。上行把收到的消息恢复为字节流，仍在原位置每次读一个字节。原来的底盘、机械臂、灯光、升降、回充、安全控制、里程计和 IMU 逻辑均保留。主控板在本地打印原始数据，不连接 CM7、串口或执行器，不访问 IPC-SHM。
+下行把每次串口写入换成一条 ROS 2 消息。上行把收到的消息恢复为字节流，仍在原位置每次读一个字节。原来的底盘、机械臂、灯光、升降、回充、安全控制、里程计和 IMU 逻辑均保留。当前主控板程序在本地打印原始数据，不连接 CM7、串口或执行器，不访问 IPC-SHM。
 
 | 通道 | 方向 | 应观察到的结果 |
 |---|---|---|
@@ -28,6 +28,8 @@ bash init.sh loop
 
 **使用范围**　已在 WSL 两个本机进程间验证。主控板是模拟端，不能用来控制真车。两块目标板的原生构建和跨板联调仍待验证。
 
+**IPCS 接入状态**　[主控板双向转发](CONTROLLER_DESIGN.md#ipcs-plan)尚在规划。复制底层源码不会启用实板通信。当前 RX 日志只表示 ROS 收帧，50 Hz TX 来自模拟器，均不能证明 CM7 已收发。现有构建、安装、运行和卸载步骤不变。
+
 ## 目录与文档
 
 | 内容 | 位置 |
@@ -39,6 +41,7 @@ bash init.sh loop
 | 主控板 Yocto 交付 | [Scarthgap 配方](../controller_ws/recipes-ros-controller/controller_gateway/controller-gateway_0.1.0.bb) 随 `recipes-ros-controller/` 直接解压到 `meta-test/`。详见[交叉构建步骤](#主控板用-yocto-scarthgap-交叉构建) |
 | Orin 适配器 | `orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp`。原业务在同目录 `wheeltec_robot.cpp` |
 | Orin 改动核对 | [开发更新对比](ORIN_DEVELOPMENT_DIFF.md)提供彩色目录树、逐行差异和收发样例。核对实际驱动时，先查包前缀，再看启动日志中的 `(no UART)` |
+| IPCS 驱动参考（本地可选） | `src/ipcs_new/`，入口见[文件地图](../AGENTS.md#文件地图)。现有源码包和离线安装包不含此目录 |
 | 主控板入口与协议 | `controller_ws/recipes-ros-controller/src/controller_gateway/src/` 下的 `main.cpp`、`controller_gateway.cpp` 和 `frame_codec.cpp` |
 | 开发约束 | `docs/REQUIREMENTS.md`、`AGENTS.md`、`docs/ORIN_DESIGN.md` 第 2、3 节 |
 | 设计与样例 | `docs/CONTROLLER_DESIGN.md` 第 3、4 节，`docs/verification.md` 中的对照方法 |
@@ -50,6 +53,7 @@ Windows 和 WSL 直接读写同一份源码。后续所有本机操作从上述�
 _car_wsl_development/
 ├── orin_ws/        src/    build/    install/    log/
 ├── controller_ws/  recipes-ros-controller/src/    build/    install/    log/
+├── src/ipcs_new/   可选的本地 IPCS 驱动参考
 ├── log/            双端闭环记录
 ├── .wsl/           本机依赖与迁移前的构建记录
 ├── docs/           使用、设计与验收说明
@@ -436,6 +440,7 @@ export R680A_FRAME_RX=/wheeltec/frame_rx
 
 ## 更新记录
 
+- 2026-12-30　新增 IPCS 驱动参考路径、实板分发及上行计划。当前模拟包无需重新部署。
 - 2026-12-30　精简板端 README，补充单串口后台运行、反馈测速和停止步骤。已有安装可直接使用。
 - 2026-12-30　修正 Windows 子目录打包命令，保留 Linux 所需的 LF 换行。若自行导出过 CRLF 版，请用本节的新命令重新导出。
 - 2026-12-30　配方与源码改用内网 `meta-test/recipes-ros-controller/` 布局。新增板端离线包、完整性与架构检查、独立安装、手动切换、卸载及同目录 README。Orin 和主控板业务代码未变。

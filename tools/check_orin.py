@@ -97,9 +97,24 @@ def require_plain(path):
         raise ValueError(f"工作区校验不允许符号链接或目录联接 {path}")
 
 
+def check_local_ipcs(root):
+    """Only the optional, untracked IPCS reference may occupy the legacy root."""
+    src = root / "src"
+    if not os.path.lexists(src):
+        return
+    require_plain(src)
+    if not src.is_dir() or [p.name for p in src.iterdir()] != ["ipcs_new"]:
+        raise ValueError("根目录 src/ 只允许本地参考目录 ipcs_new/")
+    path = src
+    for name in ("ipcs_new", "ipcs_cores", "mpu", "ipc-shm.h"):
+        path = path / name
+        require_plain(path)
+    if not path.is_file():
+        raise ValueError("本地参考目录缺少 src/ipcs_new/ipcs_cores/mpu/ipc-shm.h")
+
+
 def working_files(root):
-    if os.path.lexists(root / "src"):
-        raise ValueError("仓库根目录不再使用 src/，请检查 orin_ws/src/ 是否为唯一源码")
+    check_local_ipcs(root)
     for path in (root / "references", root / MANIFEST, root / "orin_ws", root / ORIN_SRC):
         require_plain(path)
     files = {MANIFEST: (root / MANIFEST).read_bytes()}

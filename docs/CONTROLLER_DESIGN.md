@@ -6,7 +6,9 @@
 
 **实现索引**　`src/controller_gateway.cpp` 第 123 行接收，第 135 行周期反馈。`src/frame_codec.cpp` 第 33 行识别指令，第 80 行编码底盘反馈。路径相对于 `controller_ws/recipes-ros-controller/src/controller_gateway/`。
 
-**本端只做三件事**　按到达顺序接收并打印全部指令字节，提取合规速度作为模拟状态，按固定周期发出底盘反馈。机械臂等指令仅在本地记录收到。实际位置积分、原业务发布都留在 Orin。
+**当前模拟实现**　按到达顺序接收并打印全部指令字节，提取合规速度作为模拟状态，按固定周期发出底盘反馈。机械臂等指令仅在本地记录收到。实际位置积分、原业务发布都留在 Orin。
+
+下一阶段见[第 6 节 IPCS 接入计划](#ipcs-plan)。
 
 ## 1. 边界与对应位置
 
@@ -181,3 +183,41 @@ ros2 topic hz /controller/out/feedback_frame
 | 正常退出 | 保持主控板运行，先停止 Orin，确认停车与收臂各一条且顺序正确。再停主控板。分别记录发布、接收和异常 |
 
 联调证据要标明提交、执行平台、ROS 版本、中间件、测试域、实际周期与抖动、完整收发日志及差异。WSL、主控板和 Orin 的构建与运行结果分开记录。部署与回退见 `docs/USER_GUIDE.md`。
+
+<a id="ipcs-plan"></a>
+
+## 6. IPCS 接入计划（尚未实现）
+
+对应[需求 IPCS-01](REQUIREMENTS.md#ipcs-01)。现有第 1 至 5 节描述模拟基线。改造范围限于主控板，保留 Orin 上层逻辑、ROS 帧格式和收发时机。
+
+```text
+Orin → /controller/in/command_frame → on_command → IPCS 分发 → CM7
+Orin ← /controller/out/feedback_frame ← 真实报文接收与校验 ← IPCS ← CM7
+```
+
+### 6.1 先确定板级接口
+
+本地 `src/ipcs_new/` 含 Linux IPCF 驱动与回显示例。尚未找到本车的 IPCS 报文路由表。实施前用板端 BSP 与 CM7 的实际配置完成以下对照。
+
+- 确认 SoC、UIO 或 CDEV、内核模块、用户态库和头文件来源，以及内网 Yocto 如何提供构建依赖。WSL 路径不能写入配方。
+- 按六类下行指令和三类上行反馈记录实例、通道、方向、managed 或 unmanaged、缓冲区容量、帧边界和通知方式。核对共享内存布局、中断 ID 与对端核。若有传输封装，明确其与原始帧的边界。
+- 确认同一实例的线程归属、对端重启行为、发送失败后的缓冲区所有权和回收方法。示例的逐包等待回显不作为业务握手。
+
+### 6.2 开发顺序
+
+| 顺序 | 修改入口 | 完成标志 |
+|---|---|---|
+| 1. 适配与隔离 | 在控制端封装 IPCS 生命周期，调整本包 CMake、依赖和 Yocto 配方。届时将 `tools/check.py` 的 IPC 依赖检查限定到获准的控制端适配范围 | 实板初始化后检查对端就绪，失败可诊断，无静默模拟回退。WSL 无驱动也能构建测试，Orin 不增加 IPCS 依赖 |
+| 2. 下行分发 | `src/controller_gateway.cpp` 的 `on_command` 和 `src/frame_codec.cpp` 的 `classify_command` | 保留原始数据与校验，按确认的路由发送。异常布局、长度、帧尾或 BCC 失败时拒绝分发。资源耗尽或发送失败能区分记录，不阻塞等待对端回显 |
+| 3. 真实上行 | 从 IPCS 接收回调接管 `feedback_->publish` 的数据来源，隔离构造函数中的 `create_wall_timer` 和 `on_feedback_timer` | 按长度与报文边界校验后发布。实板不调用 `encode_feedback(velocity_)`，不产生固定 50 Hz 假反馈。轮询如有需要只驱动接收 |
+| 4. 停止与故障恢复 | `ControllerGateway::stop`、接收线程与在途回调 | 先停止新工作，等待回调退出并按所有权回收资源，再释放实例和 ROS 端点。覆盖未就绪、队列满、断流、恢复和正常退出 |
+| 5. 验收 | 包内 `test/`、`tools/verify_loop.py`、内网 Scarthgap 及双端日志 | WSL 假接口录制分发、回放真实格式上行。再在隔离板端对照 ROS、IPCS 和 CM7 记录，核对数量、长度、字节、顺序、断流零输出与恢复。单独记录实板证据 |
+
+### 6.3 接口核对依据
+
+以下行号相对本机 `src/ipcs_new/`，仅用于定位。实际通道类型由第 6.1 节确定。
+
+- `ipcs_cores/mpu/ipc-shm.h:249–256,335–347` 声明 `ipcsShmInit`、`ipcsShmFree`、`ipcsShmIsRemoteReady` 和 `ipcsShmPollChannels`。就绪检查成功返回 0。
+- managed 通道见同一头文件第 135–136、269–296 行。发送侧申请 `ipcsShmAcquireBuf`，按实际长度写入并调用 `ipcsShmTx`。接收回调先复制到自有存储，再对收到的缓冲区调用一次 `ipcsShmReleaseBuf`，异常报文也应归还。不要把该接收释放接口直接用于本地发送失败的缓冲区，见 `ipc-shm.c:847–928`。
+- unmanaged 通道见同一头文件第 148–149、309–323 行。初始化后一次获取本地内存，用 `ipcsShmUnmanagedTx` 通知对端。回调没有长度参数，必须事先明确有效长度与读写同步方式。
+- `mpu/test/sample_user/sample.c:89–96,173–199,281–305,393` 可对照初始化、接收归还、发送及退出。驱动 README 说明单生产者、单消费者约束，禁止让多个回调并发操作同一发送队列。
