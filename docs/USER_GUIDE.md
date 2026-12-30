@@ -262,8 +262,8 @@ Set-Location -LiteralPath 'C:\tangyapeng\wsl_workspace\_car_wsl_development'
 Set-Location -LiteralPath 'C:\tangyapeng\wsl_workspace\_car_wsl_development'
 $rev = git rev-parse --short HEAD
 New-Item -ItemType Directory -Force -Path .wsl/packages | Out-Null
-git archive --format=tar.gz -o ".wsl/packages/R680A-Orin-src-$rev.tar.gz" HEAD:orin_ws src
-git archive --format=tar.gz -o ".wsl/packages/R680A-Controller-src-$rev.tar.gz" HEAD:controller_ws/recipes-ros-controller src
+git -c core.autocrlf=false archive --format=tar.gz -o ".wsl/packages/R680A-Orin-src-$rev.tar.gz" HEAD:orin_ws src
+git -c core.autocrlf=false archive --format=tar.gz -o ".wsl/packages/R680A-Controller-src-$rev.tar.gz" HEAD:controller_ws/recipes-ros-controller src
 ```
 
 ## 目标板部署
@@ -277,12 +277,12 @@ git archive --format=tar.gz -o ".wsl/packages/R680A-Controller-src-$rev.tar.gz" 
 | 构建机 `sources/meta-test/` | `recipes-ros-controller-<提交号>.tar.gz` | 含配方、源码、打包工具、脚本和[导入说明](../controller_ws/recipes-ros-controller/README.md) |
 | ARM64 主控板 | `controller-gateway-0.1.0.tar.gz` 和同名 `.sha256` | 含节点、包索引、脚本及[板端 README](../controller_ws/recipes-ros-controller/controller_gateway/files/offline/README.md) |
 
-**A. 在 Windows 仓库根目录导出内网包。** 已取得交付包时跳到 B。单独的 `R680A-Controller-src` 包用于原生构建，不含配方。
+**A. 在 Windows 仓库根目录导出内网包。** 已取得交付包时跳到 B。单独的 `R680A-Controller-src` 包用于原生构建，不含配方。从子目录导出时应保留命令中的 `-c core.autocrlf=false`。该参数只影响本次命令，可避免 Windows Git 转换脚本换行。
 
 ```powershell
 $rev = git rev-parse --short HEAD
 New-Item -ItemType Directory -Force -Path .wsl/packages | Out-Null
-git archive --format=tar.gz -o ".wsl/packages/recipes-ros-controller-$rev.tar.gz" HEAD:controller_ws recipes-ros-controller
+git -c core.autocrlf=false archive --format=tar.gz -o ".wsl/packages/recipes-ros-controller-$rev.tar.gz" HEAD:controller_ws recipes-ros-controller
 ```
 
 **B. 导入已有的 meta-test 层。** 将源码包拷到内网。若已有同名目录，先备份到层外并对照内网改动。进入 `sources/meta-test/` 解压，得到以下结构。不要再嵌套 `controller_ws/`。
@@ -424,6 +424,7 @@ export R680A_FRAME_RX=/wheeltec/frame_rx
 
 ## 更新记录
 
+- 2026-12-30　修正 Windows 子目录打包命令，保留 Linux 所需的 LF 换行。若自行导出过 CRLF 版，请用本节的新命令重新导出。
 - 2026-12-30　配方与源码改用内网 `meta-test/recipes-ros-controller/` 布局。新增板端离线包、完整性与架构检查、独立安装、手动切换、卸载及同目录 README。Orin 和主控板业务代码未变。
 - 2026-12-30　新增主控板 Scarthgap 离线配方，同步说明 `meta-test` 目录布局、单包编译、镜像集成、手动启动和回退。原有 `colcon` 构建和两端通信保持不变。
 - 2026-12-30　控制器包和节点改为 `controller_gateway`，程序改为 `controller_gateway_node`。两端改用控制器视角的默认帧话题。Orin 包、启动命令及业务话题保留。同步更新控制器源码包导出、部署、回退、单端收帧和双端回归步骤。
