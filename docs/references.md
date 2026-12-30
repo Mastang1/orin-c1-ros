@@ -25,15 +25,15 @@ Y:\02_Reference\Robot\Wheeltec\1.WHEELTEC ROS机器人通用资料\7.ROS源码\R
 
 ## 源码映射
 
-以下路径按原 ZIP 目录保留，去除嵌套 Git 元数据、Python 缓存和构建产物。
+当前工作区用 `orin_ws/` 容纳两份原包选取的 `src/`，厂家 ZIP 和校验清单仍使用历史路径。包内路径按原 ZIP 目录保留，去除嵌套 Git 元数据、Python 缓存和构建产物。
 
 | 项目目录 | 用途 |
 |---|---|
-| `src/turn_on_wheeltec_robot/` | 底盘控制、命令写入、状态读取、原始调度 |
-| `src/wheeltec_robot_msg/` | 厂家消息类型 |
-| `src/depend/serial_ros2/` | 原始串口的基线实现，ROS 包名为 `serial` |
-| `src/depend/ackermann_msgs-ros2/` | 厂家声明的 `ackermann_msgs` 依赖 |
-| `src/stepper_arm/` | 机械臂应用，核对键盘和自动抓取的上层话题 |
+| `orin_ws/src/turn_on_wheeltec_robot/` | 底盘控制、命令写入、状态读取、原始调度 |
+| `orin_ws/src/wheeltec_robot_msg/` | 厂家消息类型 |
+| `orin_ws/src/depend/serial_ros2/` | 原始串口的基线实现，ROS 包名为 `serial` |
+| `orin_ws/src/depend/ackermann_msgs-ros2/` | 厂家声明的 `ackermann_msgs` 依赖 |
+| `orin_ws/src/stepper_arm/` | 机械臂应用，核对键盘和自动抓取的上层话题 |
 
 Nav2 标准消息等系统依赖通过 Humble 的 rosdep 解析。整车其他模块可从原 ZIP 查阅。
 原始收发行为以这两份厂家 ZIP 中的源码为准。历史实验中的帧封装和新增消息不作为协议依据。

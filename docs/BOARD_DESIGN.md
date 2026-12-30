@@ -22,7 +22,7 @@
 
 ## 2. 工程和 ROS 2 接口
 
-仓库路径为 `board_ws/src/r680a_frame_board/`。不放入受保护的 Orin 根 `src/`，不得依赖另一端的工作区。下表均为该新包内的相对路径。
+仓库路径为 `board_ws/src/r680a_frame_board/`。不放入受保护的 `orin_ws/src/`，不得依赖另一端的工作区。下表均为该新包内的相对路径。
 
 | 新建文件 | 应实现的内容 |
 |---|---|
@@ -126,10 +126,10 @@ Z = -0.50 反馈   7B 00 00 00 00 00 FE 0C 00 00 00 00 40 00 00 00 00 00 00 00 5
 
 ## 5. 构建与联调
 
-**仅用于隔离模拟。** 将仓库 `board_ws/src/` 的内容放入干净的 `$HOME/r680a_deploy/board_ws/src/`，使用本板或 WSL 已部署的 Humble。禁止从 Orin 或 WSL 复制其他平台的构建产物。
+**仅用于隔离模拟。** 在 WSL 直接进入共享仓库的 `board_ws/`，使用现有 `src/`。实际目标板只带本端源码，禁止从 Orin 或 WSL 复制编译产物。
 
 ```bash
-cd "$HOME/r680a_deploy/board_ws"
+cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/board_ws
 source /opt/ros/humble/setup.bash
 colcon list --base-paths src --names-only
 colcon build

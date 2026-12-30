@@ -2,8 +2,13 @@
 
 已完成[通信改造需求](docs/REQUIREMENTS.md)中的 WSL 双进程闭环。执行 `bash init.sh loop` 构建两端、运行主控板单元测试并自动验收。使用路径、依赖和操作见[使用与部署手册](docs/USER_GUIDE.md)。
 
+## 当前工作区
+
+2026-12-30 起只使用 `/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development`。`orin_ws/src/` 与 `board_ws/src/` 为真实源码目录，构建和安装各自独立。根目录 `log/` 保存模拟闭环日志，`.wsl/previous-src/` 保存迁移前的生成物。
+
 ## 已验证
 
+- 2026-12-30，在共享仓库内完成 WSL 构建、安装及模拟闭环。Orin 5 包、主控板 1 包，`colcon test-result` 汇总 8 项、0 错误、0 失败，正常下行 19 条、回放 4 条，退出尾帧通过。Orin 63 个文件和主控板 9 个文件的内容与迁移前一致。
 - 2026-12-29，WSL Ubuntu 22.04.5 x86_64、Humble。Orin 5 包与主控板 1 包分别构建安装。两份只含 `src/` 的部署包在新目录解压后分别通过 `colcon build` 和闭环。主控板 6 个 GoogleTest 通过。
 - [Orin 实现](docs/ORIN_DESIGN.md)相对厂家 `a25ef67` 只改 3 份原文件的 4 处片段并新增 2 个文件。全部 10 个写入点未改。Windows 和 WSL 的暂存区、工作区越界与手册检查已验证。
 - [主控板实现](docs/BOARD_DESIGN.md)只打印和模拟上报。厂商 PTY 19 次实际写入、ROS 2 的 19 条消息和板端日志逐条相同。超时续读、坏帧、测距、回充、反馈及正常退出通过。参见[验收与复现](docs/verification.md)。
@@ -12,4 +17,4 @@
 ## 待验证与已知限制
 
 - 两块实板分别原生构建、网络发现及跨板收发仍待验证。本次未接硬件、未拉取 IPC-SHM。状态见[功能清单](features.json)。
-- 本机 `nav2_msgs` 使用工作区外的本地解包目录。WSL 存在时钟差异，原厂退出路径偶发上下文日志。详见手册。项目 Codex 钩子信任状态需在具体客户端确认。
+- 本机 `nav2_msgs` 使用仓库内的 `.wsl/deps/`，不随源码交付。WSL 存在时钟差异，原厂退出路径偶发上下文日志。详见手册。项目 Codex 钩子信任状态需在具体客户端确认。

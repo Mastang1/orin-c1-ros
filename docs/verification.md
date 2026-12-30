@@ -45,14 +45,14 @@ Windows 可用 `python` 运行相同测试。若此机器的 Git 因仓库所有
 # 每次修改后，仓库根目录
 python3 tools/check_orin.py
 python3 tools/test_orin.py -v
-git diff a25ef67 -- src/
-git status --short -- src/
+git diff a25ef67:src HEAD:orin_ws/src
+git status --short -- orin_ws/src/
 # 暂存后，包含手册与原始源码边界
 python3 tools/check.py --staged
 ```
 
 - `vendor` 仅指完整基线。`ros-port` 只允许 `wheeltec_robot.h:21,203`、`wheeltec_robot.cpp:513`、`CMakeLists.txt:61` 四处字面替换以及两个规定的新文件。检查器在内存撤回替换，原文件哈希必须与导入清单一致。其余源码树中的新文件、删除、链接、换行或业务改动都会失败。工作区忽略 `__pycache__` 中的 `.pyc`。
-- 新增头文件与设计中的声明逐字节匹配。实现文件限 `src/turn_on_wheeltec_robot/src/ros_frame_port.cpp`，检查器核对其头文件引用。实现逻辑必须另行评审，特别检查是否改写帧、引入业务逻辑或另加定时下行。完整功能还需通过构建和收发测试验证。
+- 新增头文件与设计中的声明逐字节匹配。实现文件限 `orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp`，检查器核对其头文件引用。实现逻辑必须另行评审，特别检查是否改写帧、引入业务逻辑或另加定时下行。完整功能还需通过构建和收发测试验证。
 - Git 钩子对暂存区和工作区分别检查，不能通过只暂存合法部分或暂存后恢复文件掩盖业务改动。`python3 tools/check_orin.py --staged` 可单查 Git 暂存区。若 Windows 因所有权拒绝访问，核实后可用上节的单次 Git 选项加 `hook run pre-commit`。
 - `tools/test_orin.py` 在内存验证合法替换、缺项、10 个写入长度、同一行夹带逻辑、阈值、回调、积分、校验、超时、其他包与清单。`tools/test_guide.py` 在隔离 Git 仓库实际测试手册及两种越界提交。测试不向正式源码写入内容。
 
@@ -75,6 +75,10 @@ WSL Ubuntu 22.04.5 x86_64、ROS 2 Humble、`rclcpp 16.0.21`、`rmw_fastrtps_cpp 
 
 本机跨进程 DDS 确认曾在 2 秒内未完成，而主控板已完整收到帧。独立探测观察到约 2.9 秒的确认等待，通信关闭改为最多等待 4 秒，复测成功。原 2000 ms 读取超时不变。无对端、网络断开或强制结束均不保证交付。默认上行频率不决定下行发送时机。
 
+### 2026-12-30 共享目录复核
+
+从共享仓库根运行 `bash init.sh loop`。`ros2 pkg prefix` 确认 5 个 Orin 包均从 `orin_ws/install/` 加载，主控板包从 `board_ws/install/` 加载。CMake 在仓库内 `.wsl/deps/` 找到本机的 `nav2_msgs`。本次使用本机隔离域 86，主控板测试汇总 8 项、0 错误、0 失败。正常闭环记录 19 次写入，分段和超时等回放记录 4 次写入，两次均收到停车和收臂帧。各次日志以终端打印的 `log/loop-*/` 路径为准。仍有时钟偏移和原厂转换警告。此次只验证 WSL，不含新的原厂 PTY 对照和实板运行。
+
 ### 重跑检查
 
 ```bash
@@ -85,7 +89,7 @@ python3 tools/test_guide.py -v
 bash init.sh loop
 ```
 
-改造版若有两个本地原包，可单独运行 `python3 tools/check.py --archives` 核对原包。`bash init.sh baseline` 与 `bash init.sh archives` 包含原厂源码全量相等检查，只用于未改造的导入状态。不要为使这两条命令成功改写任何基线。
+改造版若有两个本地原包，可单独运行 `python3 tools/check.py --archives` 核对原包。`bash init.sh archives` 同时核对原包和未改动的基线。它与 `bash init.sh baseline` 都要求 `orin_ws/src/` 完全等同于未经修改的原厂源码，仅用于未改造的导入状态。不要为使这两条命令成功改写任何基线。
 
 ### 与原厂虚拟串口逐次对照
 
@@ -94,19 +98,20 @@ bash init.sh loop
 ```bash
 cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development
 source /opt/ros/humble/setup.bash
-vendor_ws=$(mktemp -d /tmp/r680a-vendor.XXXXXXXX)
+mkdir -p .wsl
+vendor_ws=$(mktemp -d "$PWD/.wsl/vendor.XXXXXXXX")
 git archive a25ef67 src | tar -x -C "$vendor_ws"
 (
   cd "$vendor_ws" || exit 1
-  dep="$HOME/r680a_deploy/deps/opt/ros/humble"
+  dep="/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/.wsl/deps/opt/ros/humble"
   if [ -d "$dep" ]; then
     export CMAKE_PREFIX_PATH="$dep${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
   fi
   export MAKEFLAGS=-j2
   colcon build --packages-up-to turn_on_wheeltec_robot --parallel-workers 2
 )
-source "$HOME/r680a_deploy/orin_ws/install/setup.bash"
-source "$HOME/r680a_deploy/board_ws/install/setup.bash"
+source orin_ws/install/setup.bash
+source board_ws/install/setup.bash
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
 python3 tools/verify_loop.py --vendor "$vendor_ws/install/turn_on_wheeltec_robot/lib/turn_on_wheeltec_robot/wheeltec_robot_node"
 ```

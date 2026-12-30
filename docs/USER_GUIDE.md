@@ -1,6 +1,6 @@
 # R680A 使用与部署手册
 
-2026-12-29 · ROS 2 Humble · WSL Ubuntu 22.04 · Orin NX 与模拟主控板
+2026-12-30 · ROS 2 Humble · WSL Ubuntu 22.04 · Orin NX 与模拟主控板
 
 **在本机重新构建并跑一次闭环**　打开 Ubuntu 终端，执行以下两行即可。两个工作区已经创建。脚本会依次构建安装，运行主控板测试，拉起模拟进程，校验收发并自动停止。
 
@@ -30,16 +30,29 @@ bash init.sh loop
 |---|---|
 | Windows 正式仓库 | `C:\tangyapeng\wsl_workspace\_car_wsl_development` |
 | WSL 仓库 | `/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development` |
-| Orin 开发工作区 | `/home/tangyp/r680a_deploy/orin_ws`，`src` 链接到仓库根 `src/`，共 5 个包 |
-| 主控板开发工作区 | `/home/tangyp/r680a_deploy/board_ws`，`src` 链接到仓库 `board_ws/src/`，只有 `r680a_frame_board` |
-| Orin 适配器 | `src/turn_on_wheeltec_robot/src/ros_frame_port.cpp`。原业务在同目录 `wheeltec_robot.cpp` |
+| Orin 开发工作区 | [orin_ws/](../orin_ws/) 下的 `src/` 含 5 个包。安装位置为 `orin_ws/install/` |
+| 主控板开发工作区 | [board_ws/](../board_ws/) 下的 `src/` 只有 `r680a_frame_board`。安装位置为 `board_ws/install/` |
+| Orin 适配器 | `orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp`。原业务在同目录 `wheeltec_robot.cpp` |
 | Orin 改动核对 | [开发更新对比](ORIN_DEVELOPMENT_DIFF.md)提供彩色目录树、逐行差异和收发样例。核对实际驱动时，先查包前缀，再看启动日志中的 `(no UART)` |
 | 主控板入口与协议 | `board_ws/src/r680a_frame_board/src/` 下的 `main.cpp`、`frame_board.cpp` 和 `frame_codec.cpp` |
 | 开发约束 | `docs/REQUIREMENTS.md`、`AGENTS.md`、`docs/ORIN_DESIGN.md` 第 2、3 节 |
 | 设计与样例 | `docs/BOARD_DESIGN.md` 第 3、4 节，`docs/verification.md` 中的对照方法 |
 | 使用与状态 | `docs/USER_GUIDE.md`、`docs/INDEX.md`、`docs/references.md`、`progress.md`、`features.json` |
 
-在 Windows 修改正式仓库中的文件，WSL 会直接看到变化。两个工作区的 `build/`、`install/`、`log/` 各自独立。不要在含两个工程的仓库根目录无范围地执行 `colcon build`，也不要把 WSL 的符号链接当作板端源码复制。
+Windows 和 WSL 直接读写同一份源码。后续所有本机操作从上述共享仓库开始。只构建时在仓库根执行 `bash init.sh build`，完整闭环执行 `bash init.sh loop`。手工使用 `colcon` 时进入对应的工作区根目录，不能在仓库根或 `src/` 内构建。
+
+```text
+_car_wsl_development/
+├── orin_ws/     src/    build/    install/    log/
+├── board_ws/    src/    build/    install/    log/
+├── log/         双端闭环记录
+├── .wsl/        本机依赖与迁移前的构建记录
+├── docs/        使用、设计与验收说明
+├── tools/       校验与闭环脚本
+└── init.sh      本机统一入口
+```
+
+如果旧终端仍停在迁移前的路径，先执行 `cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development`。如果终端已经加载了旧版安装，另开干净的 Ubuntu 终端再运行。旧 `src/` 中的构建产物已完整保存在 `.wsl/previous-src/`，仅供排查，勿加载该目录下的安装脚本。
 
 ## 构建与安装
 
@@ -54,17 +67,17 @@ source /opt/ros/humble/setup.bash
 echo "$ROS_DISTRO"
 command -v colcon
 bash init.sh
-readlink -f "$HOME/r680a_deploy/orin_ws/src"
-readlink -f "$HOME/r680a_deploy/board_ws/src"
+realpath -e orin_ws/src
+realpath -e board_ws/src
 ```
 
-应显示 `humble`、`Orin worktree: ros-port`，以及两个正确的源码目录。初次在其他机器克隆时，`bash init.sh loop` 会建立缺少的工作区链接。若同名目录已有别的源码，脚本会停止。可通过 `R680A_DEPLOY_ROOT` 指向新的空目录。
+应显示 `humble`、`Orin worktree: ros-port` 和共享仓库内的两个真实源码目录。若输出指向其他位置，先核对工作区。
 
-每次改动后执行 `python3 tools/check_orin.py`。看到 `vendor` 表示还是原厂串口版，请勿启动。看到 `FAIL` 时用 `git diff a25ef67 -- src/` 和 `git status --short -- src/` 查差异，不要覆盖源码或修改清单。提交前运行 `python3 tools/test_orin.py -v`，同时暂存手册与相关修改，再运行 `python3 tools/check.py --staged`。钩子配置见 `docs/verification.md`。
+每次改动后执行 `python3 tools/check_orin.py`。看到 `vendor` 表示还是原厂串口版，请勿启动。看到 `FAIL` 时用 `git diff a25ef67:src HEAD:orin_ws/src` 对照提交，再用 `git diff HEAD -- orin_ws/src/` 和 `git status --short -- orin_ws/src/` 查差异，不要覆盖源码或修改清单。提交前运行 `python3 tools/test_orin.py -v`，同时暂存手册与相关修改，再运行 `python3 tools/check.py --staged`。钩子配置见 `docs/verification.md`。
 
 ### 2. 确认本机依赖
 
-本机已有 Humble、colcon 和测试依赖。Orin 原厂 CMake 还会查找 `nav2_msgs`。本次使用经 APT 摘要核对的本地包，解到 `$HOME/r680a_deploy/deps/opt/ros/humble`，只在 Orin 构建时加入 `CMAKE_PREFIX_PATH`。没有全局安装，`ros2 pkg prefix nav2_msgs` 仍可能找不到它。主控板不需要这个包。
+本机已有 Humble、colcon 和测试依赖。Orin 原厂 CMake 还会查找 `nav2_msgs`。本次使用经 APT 摘要核对的本地包，解到仓库内的 `.wsl/deps/opt/ros/humble`，只在 Orin 构建时加入 `CMAKE_PREFIX_PATH`。没有全局安装，`ros2 pkg prefix nav2_msgs` 仍可能找不到它。主控板不需要这个包。
 
 在新机器上准备 Humble、编译工具、colcon、rosdep 及各端声明的依赖。Orin 需要 `nav2_msgs`、OpenCV、`cv_bridge`、`image_transport` 等。主控板需要 `ament_cmake`、`rclcpp`、`rcl_interfaces`、`std_msgs` 及测试用的 `ament_cmake_gtest`。自动闭环还需要 Humble 的 `rclpy`、`geometry_msgs`、`nav_msgs` 和 `sensor_msgs`。可在相应工作区按第 6 步检查依赖。
 
@@ -75,7 +88,7 @@ readlink -f "$HOME/r680a_deploy/board_ws/src"
 **主控板**
 
 ```bash
-cd "$HOME/r680a_deploy/board_ws"
+cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/board_ws
 source /opt/ros/humble/setup.bash
 colcon list --names-only
 colcon build
@@ -90,9 +103,9 @@ colcon test-result --verbose
 **Orin NX**
 
 ```bash
-cd "$HOME/r680a_deploy/orin_ws"
+cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/orin_ws
 source /opt/ros/humble/setup.bash
-dep="$HOME/r680a_deploy/deps/opt/ros/humble"
+dep="/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/.wsl/deps/opt/ros/humble"
 if [ -d "$dep" ]; then
   export CMAKE_PREFIX_PATH="$dep${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
 fi
@@ -116,7 +129,7 @@ ros2 pkg executables stepper_arm
 **终端 A，主控板**
 
 ```bash
-cd "$HOME/r680a_deploy/board_ws"
+cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/board_ws
 source /opt/ros/humble/setup.bash
 source install/setup.bash
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
@@ -128,7 +141,7 @@ ros2 run r680a_frame_board frame_board_node --ros-args -p feedback_hz:=50.0
 **终端 B，Orin**
 
 ```bash
-cd "$HOME/r680a_deploy/orin_ws"
+cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/orin_ws
 source /opt/ros/humble/setup.bash
 source install/setup.bash
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
@@ -140,6 +153,7 @@ ros2 run turn_on_wheeltec_robot wheeltec_robot_node
 **终端 C，观察和验收**
 
 ```bash
+cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development
 source /opt/ros/humble/setup.bash
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
 ros2 topic info -v /wheeltec/frame_tx
@@ -171,38 +185,50 @@ ros2 topic pub --once /arm_cmd std_msgs/msg/Float32MultiArray '{data: [0.5, 0.0,
 ```bash
 cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development
 source /opt/ros/humble/setup.bash
-source "$HOME/r680a_deploy/orin_ws/install/setup.bash"
-source "$HOME/r680a_deploy/board_ws/install/setup.bash"
+source orin_ws/install/setup.bash
+source board_ws/install/setup.bash
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
 python3 tools/verify_loop.py
 ```
 
-`board.log` 是逐帧日志，`loop.hex` 是实际下行，`replay.hex` 是断流回放时的下行，`*.tsv` 记录测试端收发时间。脚本故意发一次长度为 3 的灯光输入，驱动应报长度错误且不下发。`docs/verification.md` 还提供用厂家虚拟串口做逐次对照的方法。
+每次闭环的目录是仓库内的 `log/loop-*/`，终端会打印完整路径。`board.log` 是逐帧日志，`loop.hex` 是实际下行，`replay.hex` 是断流回放时的下行，`*.tsv` 记录测试端收发时间。脚本故意发一次长度为 3 的灯光输入，驱动应报长度错误且不下发。`docs/verification.md` 还提供用厂家虚拟串口做逐次对照的方法。
 
 本机一轮测量中，原始单调时钟显示约 50 Hz，普通单调时钟约 45.45 Hz。脚本分别报告频率、间隔中位数和最大间隔。不要用 WSL 测量值推断实板实时性。
+
+### 从共享仓库导出源码
+
+先提交需要交付的变更，在 WSL 仓库根执行以下命令。两个文件名均带版本号，压缩包内只有本端提交过的 `src/`。若复用第 6 步的文件名，请在复制到目标板时去掉版本号。
+
+```bash
+cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development
+rev=$(git rev-parse --short HEAD)
+mkdir -p .wsl/packages
+git archive --format=tar.gz -o ".wsl/packages/R680A-Orin-src-$rev.tar.gz" HEAD:orin_ws src
+git archive --format=tar.gz -o ".wsl/packages/R680A-Board-src-$rev.tar.gz" HEAD:board_ws src
+```
 
 ## 目标板部署
 
 ### 6. 两块目标板分别原生构建
 
-每块板只需要对应的源码包。先把压缩包放到该板的 `$HOME` 下。包内只有 `src/`，不含编译产物。两个包都已在 WSL 空目录解包测试。以下上板步骤待用实际设备验证。
+以下安装目录仅为两块独立目标板的示例，已有部署可保留原有路径。WSL 开发和测试始终使用前述共享目录。每块板只需要对应的源码包。先把压缩包放到该板的 `$HOME` 下。包内只有 `src/`，不含编译产物。两个包都已在 WSL 空目录解包测试。以下上板步骤待用实际设备验证。
 
 | 目标板 | 文件 | 工作区示例 |
 |---|---|---|
-| Orin NX | `R680A-Orin-src.tar.gz` | `~/r680a_deploy/orin_ws` |
-| 已部署 Humble 的主控板 | `R680A-Board-src.tar.gz` | `~/r680a_deploy/board_ws` |
+| Orin NX | `R680A-Orin-src.tar.gz` | `~/orin_ws` |
+| 已部署 Humble 的主控板 | `R680A-Board-src.tar.gz` | `~/board_ws` |
 
 在各板打开一个未加载旧工作区的新终端。下面两组选择本板的一组。如果目标目录已存在，换用新的版本目录，保留原有系统及开机配置。严禁覆盖现有整车工程。
 
 ```bash
 # 只在 Orin NX 上
-ws="$HOME/r680a_deploy/orin_ws"
+ws="$HOME/orin_ws"
 archive="$HOME/R680A-Orin-src.tar.gz"
 ```
 
 ```bash
 # 只在主控板上
-ws="$HOME/r680a_deploy/board_ws"
+ws="$HOME/board_ws"
 archive="$HOME/R680A-Board-src.tar.gz"
 ```
 
@@ -212,7 +238,6 @@ archive="$HOME/R680A-Board-src.tar.gz"
 source /opt/ros/humble/setup.bash
 uname -m
 echo "$ROS_DISTRO"
-mkdir -p "$HOME/r680a_deploy"
 mkdir "$ws" && tar -xzf "$archive" -C "$ws" && cd "$ws" && colcon list --names-only
 ```
 
@@ -240,6 +265,7 @@ done
 
 ## 更新记录
 
+- 2026-12-30　Windows 与 WSL 共用一个仓库。两端各自构建安装，去掉开发目录软链接。启动前从对应的 `install/` 加载，闭环日志归入仓库。目标板仍仅拷贝各自的 `src/`。
 - 2026-12-29　新增 [Orin NX 开发更新对比](ORIN_DEVELOPMENT_DIFF.md)，对照原厂导入版与 ROS 2 改造版。此次仅更新文档，构建、安装和启动步骤不变，无需重新部署。
 - 2026-12-29　实现双端 ROS 2 通信、完整帧打印和模拟反馈。新增 `bash init.sh loop`、源码部署包及虚拟串口对照。说明退出确认、时钟差异与上板限制。
 - 2026-12-28　完成厂家基线导入、需求、双端详细设计、Orin 修改边界检查及提交前手册检查。

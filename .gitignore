@@ -1,6 +1,10 @@
 /build/
 /install/
 /log/
+/.wsl/
+/orin_ws/build/
+/orin_ws/install/
+/orin_ws/log/
 /board_ws/build/
 /board_ws/install/
 /board_ws/log/

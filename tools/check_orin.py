@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = "references/manifest.json"
 # Exact manifest from a25ef67aa457f9fe1e3be1fea6e77b10f3ae46b0. No Git history needed.
 MANIFEST_SHA = "2d70517b4bee3dfb4cc3626e598cc3c8e5e569fc123393acfaf60c4d2433f016"
-BASE = "src/turn_on_wheeltec_robot/"
+ORIN_SRC = "orin_ws/src"
+BASE = ORIN_SRC + "/turn_on_wheeltec_robot/"
 DRIVER = BASE + "src/wheeltec_robot.cpp"
 HEADER = BASE + "include/turn_on_wheeltec_robot/wheeltec_robot.h"
 CMAKE = BASE + "CMakeLists.txt"
@@ -45,11 +46,16 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def imported_path(path):
+    """The immutable vendor manifest uses the original ZIP member paths."""
+    return "orin_ws/" + path if path.startswith("src/") else path
+
+
 def verify(files):
     if sha(files.get(MANIFEST, b"")) != MANIFEST_SHA:
         raise ValueError(f"{MANIFEST} 与 a25ef67 不一致，不能通过改清单放行源码")
     expected = {
-        f["path"]: f["sha256"] for f in json.loads(files[MANIFEST])["files"]
+        imported_path(f["path"]): f["sha256"] for f in json.loads(files[MANIFEST])["files"]
         if f["path"].startswith("src/")
     }
     changed = set()
@@ -88,18 +94,20 @@ def verify(files):
 
 def require_plain(path):
     if path.is_symlink() or getattr(path, "is_junction", lambda: False)():
-        raise ValueError(f"Orin 校验不允许符号链接或目录联接 {path}")
+        raise ValueError(f"工作区校验不允许符号链接或目录联接 {path}")
 
 
 def working_files(root):
-    for path in (root / "references", root / MANIFEST, root / "src"):
+    if os.path.lexists(root / "src"):
+        raise ValueError("仓库根目录不再使用 src/，请检查 orin_ws/src/ 是否为唯一源码")
+    for path in (root / "references", root / MANIFEST, root / "orin_ws", root / ORIN_SRC):
         require_plain(path)
     files = {MANIFEST: (root / MANIFEST).read_bytes()}
 
     def fail(error):
         raise error
 
-    for parent, dirs, names in os.walk(root / "src", onerror=fail):
+    for parent, dirs, names in os.walk(root / ORIN_SRC, onerror=fail):
         for name in dirs:
             require_plain(Path(parent) / name)
         for name in names:
@@ -122,7 +130,7 @@ def staged_files(root):
         return result.stdout
 
     objects = {}
-    for row in git("ls-files", "--stage", "-z", "--", MANIFEST, "src/").split(b"\0"):
+    for row in git("ls-files", "--stage", "-z", "--", MANIFEST, "src", ORIN_SRC).split(b"\0"):
         if not row:
             continue
         meta, name = row.split(b"\t", 1)

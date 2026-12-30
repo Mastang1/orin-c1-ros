@@ -2,13 +2,13 @@
 
 **交付状态**　2026-12-29 已完成适配器、编译安装和 WSL 本地闭环。两块板尚未实测。驱动继续保留串口日志原文，可通过 `ROS 2 frame port TX=... (no UART)` 和包前缀识别新版本。
 
-**实现索引**　`src/turn_on_wheeltec_robot/src/ros_frame_port.cpp` 第 61 行建立通道，第 123 行按字节消费，第 167–174 行接收配置并打开，第 190、195 行查询及清空，第 220、236、255 行分别实现写、读和关闭。完整源码部署步骤见 `docs/USER_GUIDE.md`。
+**实现索引**　`orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp` 第 61 行建立通道，第 123 行按字节消费，第 167–174 行接收配置并打开，第 190、195 行查询及清空，第 220、236、255 行分别实现写、读和关闭。完整源码部署步骤见 `docs/USER_GUIDE.md`。
 
 **改在哪里**　只给原成员 `Stm32_Serial` 换一个兼容实现。所有写入仍由原来的十个位置触发。读到一个字节就交给原解析器，没读到就跳过这一轮解析。主控板收到的字节、次数和顺序不得改变。
 
 ## 1. 从厂家工程定位
 
-工作区为 `C:\tangyapeng\wsl_workspace\_car_wsl_development`。以下行号固定到厂家导入提交 `a25ef67`，来自 20261210 的两个 Orin Humble 压缩包。开发入口是根目录 `src/turn_on_wheeltec_robot/`，下表路径相对于该包。
+工作区为 `C:\tangyapeng\wsl_workspace\_car_wsl_development`。以下行号固定到厂家导入提交 `a25ef67`，来自 20261210 的两个 Orin Humble 压缩包。开发入口是根目录 `orin_ws/src/turn_on_wheeltec_robot/`，下表路径相对于该包。
 
 | 文件 | 核对位置 |
 |---|---|
@@ -161,20 +161,20 @@ private:
 ```bash
 python3 tools/check_orin.py
 python3 tools/test_orin.py -v
-git diff a25ef67 -- src/
-git status --short -- src/
+git diff a25ef67:src HEAD:orin_ws/src
+git status --short -- orin_ws/src/
 # 完成同一变更的源码、文档与手册暂存后
 python3 tools/check.py --staged
 ```
 
 检查器把三份旧文件的四处替换在内存中还原，再核对全部 61 个原文件的 SHA-256、文件集合与新头文件。其余原文件必须逐字节相同。单独评审新增实现，核对只使用两个通道、无业务状态和帧改写。静态检查无法证明新实现按时正确收发。
 
-**独立构建**　由同一提交将仓库根 `src/` 放入干净的 `$HOME/r680a_deploy/orin_ws/src/`，与主控板工作区分开。按 `docs/USER_GUIDE.md` 准备原依赖，含 `nav2_msgs`。在 WSL 或 Orin 原生终端执行构建。以下启动段仅限 WSL 隔离模拟，先核实改造版安装前缀且主控板模拟端在运行。原厂串口版禁止用于本次启动。
+**独立构建**　WSL 直接进入共享仓库的 `orin_ws/`，其中 `src/` 已含 5 个包。按[使用手册](USER_GUIDE.md)准备 `nav2_msgs` 等依赖。以下启动段仅限 WSL 隔离模拟，先核实改造版安装前缀且主控板模拟端在运行。原厂串口版禁止用于本次启动。
 
 ```bash
-cd "$HOME/r680a_deploy/orin_ws"
+cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/orin_ws
 source /opt/ros/humble/setup.bash
-dep="$HOME/r680a_deploy/deps/opt/ros/humble"
+dep="/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/.wsl/deps/opt/ros/humble"
 if [ -d "$dep" ]; then
   export CMAKE_PREFIX_PATH="$dep${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
 fi

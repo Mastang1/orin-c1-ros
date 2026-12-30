@@ -83,14 +83,15 @@ class OrinBoundaryTest(unittest.TestCase):
                 self.rejected(self.port, path, old, new, "之外的改动")
 
     def test_other_packages_and_file_set(self):
-        for prefix in ("src/stepper_arm/", "src/depend/", "src/wheeltec_robot_msg/"):
+        for prefix in ("orin_ws/src/stepper_arm/", "orin_ws/src/depend/", "orin_ws/src/wheeltec_robot_msg/"):
             path = next(p for p in self.port if p.startswith(prefix))
             with self.subTest(path=path), self.assertRaisesRegex(ValueError, "非通信文件"):
                 verify({**self.port, path: self.port[path] + b"\n"})
         with self.assertRaisesRegex(ValueError, "文件缺失"):
             verify({k: v for k, v in self.port.items() if k != DRIVER})
-        with self.assertRaisesRegex(ValueError, "超出许可范围"):
-            verify({**self.port, "src/extra.cpp": b""})
+        for extra in ("orin_ws/src/extra.cpp", "src/extra.cpp"):
+            with self.subTest(path=extra), self.assertRaisesRegex(ValueError, "超出许可范围"):
+                verify({**self.port, extra: b""})
 
     def test_manifest_and_new_interface(self):
         with self.assertRaisesRegex(ValueError, "改清单"):

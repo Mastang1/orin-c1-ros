@@ -1,6 +1,6 @@
 * text=auto eol=lf
 *.sh text eol=lf
-/src/** -text
+/orin_ws/src/** -text
 /references/vendor/** -text
 *.pdf binary
 *.zip binary

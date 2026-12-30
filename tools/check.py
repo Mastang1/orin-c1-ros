@@ -9,7 +9,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZipFile
 
-from check_orin import check_orin
+from check_orin import ORIN_SRC, check_orin, imported_path, require_plain
 
 ROOT = Path(__file__).resolve().parents[1]
 REF = ROOT / "references"
@@ -125,7 +125,15 @@ def check_docs():
 def check_packages():
     names = {}
     board = ROOT / "board_ws/src"
-    for path in sorted(p for tree in (ROOT / "src", board) for p in tree.rglob("*")):
+    for local in (ROOT / "log", ROOT / ".wsl", ROOT / ".wsl/deps"):
+        require_plain(local)
+    for workspace in (board.parent, (ROOT / ORIN_SRC).parent):
+        require_plain(workspace)
+        require_plain(workspace / "src")
+        require((workspace / "src").is_dir(), f"缺少本地源码 {workspace}/src")
+        for output in ("build", "install", "log"):
+            require_plain(workspace / output)
+    for path in sorted(p for tree in (ROOT / ORIN_SRC, board) for p in tree.rglob("*")):
         if not path.is_file() or IGNORED.intersection(path.relative_to(ROOT).parts):
             continue
         if path.name == "package.xml":
@@ -154,19 +162,19 @@ def check_files(manifest, baseline, archives):
     expected = {}
     verified = 0
     for item in manifest["files"]:
-        rel = item["path"]
+        rel = imported_path(item["path"])
         require(rel not in expected, f"重复清单项 {rel}")
         expected[rel] = item
-        if baseline or not rel.startswith("src/"):
+        if baseline or not rel.startswith(ORIN_SRC + "/"):
             with (ROOT / rel).open("rb") as stream:
                 require(digest(stream) == item["sha256"], f"文件内容有变化 {rel}")
             verified += 1
     if baseline:
         actual = {
-            p.relative_to(ROOT).as_posix() for p in (ROOT / "src").rglob("*")
+            p.relative_to(ROOT).as_posix() for p in (ROOT / ORIN_SRC).rglob("*")
             if p.is_file() and not IGNORED.intersection(p.relative_to(ROOT).parts)
         }
-        delta = actual ^ {p for p in expected if p.startswith("src/")}
+        delta = actual ^ {p for p in expected if p.startswith(ORIN_SRC + "/")}
         require(not delta, f"与导入基线文件集合不同 {sorted(delta)}")
     if archives:
         for name, checksum in manifest["archives"].items():

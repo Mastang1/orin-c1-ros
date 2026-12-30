@@ -323,7 +323,14 @@ def main():
     if args.vendor and (not args.vendor.is_file() or Path("/dev/wheeltec_controller").exists()
                         or args.vendor.name != ROBOT or b"ROS 2 frame port TX=" in args.vendor.read_bytes()):
         raise SystemExit("Expected a clean vendor executable and no physical controller")
-    logs = Path(tempfile.mkdtemp(prefix="r680a-loop-"))
+    for package, side in ((DRIVER, "orin_ws"), (BOARD, "board_ws")):
+        prefix = ROOT / side / "install" / package
+        if Path(get_package_prefix(package)).resolve() != prefix:
+            raise SystemExit(f"Unexpected {package} install, expected {prefix}")
+    log_root = ROOT / "log"
+    log_root.mkdir(exist_ok=True)
+    logs = Path(tempfile.mkdtemp(prefix="loop-", dir=log_root))
+    os.environ["ROS_LOG_DIR"] = str(logs / "ros")
     print(f"Logs: {logs}", flush=True)
     rclpy.init(args=[])
     try:

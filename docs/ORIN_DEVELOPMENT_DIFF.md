@@ -1,6 +1,6 @@
 # R680A · Orin NX 开发更新对比
 
-**改动集中在 [turn_on_wheeltec_robot](../src/turn_on_wheeltec_robot/)**。原厂驱动继续组帧、判帧和处理业务，新增的 `RosFramePort` 负责通过 ROS 2 传输原始字节。原有 10 处 `write()` 调用全部保留。接收入口增加一项长度检查。
+**改动集中在 [turn_on_wheeltec_robot](../orin_ws/src/turn_on_wheeltec_robot/)**。原厂驱动继续组帧、判帧和处理业务，新增的 `RosFramePort` 负责通过 ROS 2 传输原始字节。原有 10 处 `write()` 调用全部保留。接收入口增加一项长度检查。
 
 | 原厂导入版 | ROS 2 改造版 | 🟢 原样保留 | 🟠 修改 | 🔵 新增 | 🔴 删除 |
 |---|---|---:|---:|---:|---:|
@@ -43,15 +43,15 @@ src/                                    src/
 
 ### 这 5 个包从哪里来
 
-Windows 源码根目录为 `C:\tangyapeng\wsl_workspace\_car_wsl_development\src`。以下路径相对该目录。行号均以 `c8aef9f` 为准，源码链接指向所在工作区。
+Windows 源码根目录为 `C:\tangyapeng\wsl_workspace\_car_wsl_development\orin_ws\src`。以下路径相对该目录。行号均以 `c8aef9f` 为准，源码链接指向所在工作区。
 
 | 包所在目录 | 包名 | 原厂 → 改造版 | 变化范围 |
 |---|---|---:|---|
-| [depend/ackermann_msgs-ros2/](../src/depend/ackermann_msgs-ros2/) | `ackermann_msgs` | 8 → 8 | 🟢 消息和构建文件保留 |
-| [depend/serial_ros2/](../src/depend/serial_ros2/) | `serial` | 13 → 13 | 🟢 保留原厂超时和异常类型 |
-| [stepper_arm/](../src/stepper_arm/) | `stepper_arm` | 11 → 11 | 🟢 机械臂应用保留 |
-| [wheeltec_robot_msg/](../src/wheeltec_robot_msg/) | `wheeltec_robot_msg` | 4 → 4 | 🟢 消息定义保留 |
-| [turn_on_wheeltec_robot/](../src/turn_on_wheeltec_robot/) | `turn_on_wheeltec_robot` | 25 → 27 | 🟢 22 个保留 · 🟠 3 个修改 · 🔵 2 个新增 |
+| [depend/ackermann_msgs-ros2/](../orin_ws/src/depend/ackermann_msgs-ros2/) | `ackermann_msgs` | 8 → 8 | 🟢 消息和构建文件保留 |
+| [depend/serial_ros2/](../orin_ws/src/depend/serial_ros2/) | `serial` | 13 → 13 | 🟢 保留原厂超时和异常类型 |
+| [stepper_arm/](../orin_ws/src/stepper_arm/) | `stepper_arm` | 11 → 11 | 🟢 机械臂应用保留 |
+| [wheeltec_robot_msg/](../orin_ws/src/wheeltec_robot_msg/) | `wheeltec_robot_msg` | 4 → 4 | 🟢 消息定义保留 |
+| [turn_on_wheeltec_robot/](../orin_ws/src/turn_on_wheeltec_robot/) | `turn_on_wheeltec_robot` | 25 → 27 | 🟢 22 个保留 · 🟠 3 个修改 · 🔵 2 个新增 |
 
 厂家整车包 `Orin_wheleltec_ros2_src_20261210.zip` 的 `src/` 下有 45 个一级目录。最初从中选取底盘驱动、原车消息及两个依赖，共 50 个文件。另从 `Orin_wheeltec_stepper_arm_src_20261210.zip` 选取机械臂的 11 个文件。两份原包均位于 `references/archives/`。可按[来源说明](references.md)和[文件清单](../references/manifest.json)核对原包成员及 SHA-256。
 
@@ -162,14 +162,14 @@ src/
 
 ### 2.1 替换通信类型，保留原有调用
 
-[wheeltec_robot.h 第 21 行](../src/turn_on_wheeltec_robot/include/turn_on_wheeltec_robot/wheeltec_robot.h#L21) 引入适配器接口。
+[wheeltec_robot.h 第 21 行](../orin_ws/src/turn_on_wheeltec_robot/include/turn_on_wheeltec_robot/wheeltec_robot.h#L21) 引入适配器接口。
 
 ```diff
 -#include <serial/serial.h>
 +#include "turn_on_wheeltec_robot/ros_frame_port.hpp"
 ```
 
-[第 203 行](../src/turn_on_wheeltec_robot/include/turn_on_wheeltec_robot/wheeltec_robot.h#L203) 保留成员名 `Stm32_Serial`，只替换它的类型。
+[第 203 行](../orin_ws/src/turn_on_wheeltec_robot/include/turn_on_wheeltec_robot/wheeltec_robot.h#L203) 保留成员名 `Stm32_Serial`，只替换它的类型。
 
 ```diff
 -serial::Serial Stm32_Serial;
@@ -180,7 +180,7 @@ src/
 
 ### 2.2 接收入口增加长度检查
 
-[wheeltec_robot.cpp 第 513 行](../src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L513) 是整个业务源文件的唯一变化，位于 `Get_Sensor_Data()`。
+[wheeltec_robot.cpp 第 513 行](../orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L513) 是整个业务源文件的唯一变化，位于 `Get_Sensor_Data()`。
 
 ```diff
 -Stm32_Serial.read(Receive_Data_Pr,sizeof(Receive_Data_Pr));
@@ -192,11 +192,11 @@ src/
 | 读到 1 字节，包括 `0x00` | 交给原判帧逻辑 | 🟢 同样交给原判帧逻辑 |
 | 超时未读到字节 | 忽略返回长度，可能读取未填充的局部数组 | 🟠 本次返回 `false`，保留已有半帧和计数，等待后续数据 |
 
-判断的是**读到的字节数**。原 2 秒超时配置保留。`false` 只结束这一次传感器读取，[外层控制循环](../src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L716)仍执行原来的 `spin_some`。后续校验、解析、里程计和 IMU 发布代码都没有改动。
+判断的是**读到的字节数**。原 2 秒超时配置保留。`false` 只结束这一次传感器读取，[外层控制循环](../orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L716)仍执行原来的 `spin_some`。后续校验、解析、里程计和 IMU 发布代码都没有改动。
 
 ### 2.3 把适配器编入原可执行程序
 
-[CMakeLists.txt 第 61 行](../src/turn_on_wheeltec_robot/CMakeLists.txt#L61) 只增加一个编译单元。
+[CMakeLists.txt 第 61 行](../orin_ws/src/turn_on_wheeltec_robot/CMakeLists.txt#L61) 只增加一个编译单元。
 
 ```diff
 -add_executable(wheeltec_robot_node src/wheeltec_robot.cpp src/Quaternion_Solution.cpp)
@@ -211,8 +211,8 @@ src/
 
 | 文件 | 行数 | 首先查看的位置 |
 |---|---:|---|
-| [ros_frame_port.hpp](../src/turn_on_wheeltec_robot/include/turn_on_wheeltec_robot/ros_frame_port.hpp#L15) | 29 | 第 15–23 行声明驱动实际使用的 9 个兼容接口 |
-| [ros_frame_port.cpp](../src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L61) | 272 | 第 61 行建立通道，第 123 行逐字节读取，第 220、236、255 行分别写、读、关闭 |
+| [ros_frame_port.hpp](../orin_ws/src/turn_on_wheeltec_robot/include/turn_on_wheeltec_robot/ros_frame_port.hpp#L15) | 29 | 第 15–23 行声明驱动实际使用的 9 个兼容接口 |
+| [ros_frame_port.cpp](../orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L61) | 272 | 第 61 行建立通道，第 123 行逐字节读取，第 220、236、255 行分别写、读、关闭 |
 
 ### 同一业务入口，两种传输路径
 
@@ -231,16 +231,16 @@ src/
 
 | 原驱动行号 | 原调用 | 新实现行号 | 改造后的行为 |
 |---|---|---|---|
-| 836–837 | `setPort`、`setBaudrate` | [167–168](../src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L167) | 保存参数用于诊断，无物理端口配置 |
-| 838–839 | `setTimeout` | [169–172](../src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L169) | 复制原单次读取超时值 2000 ms |
-| 840 | `open` | [174–188](../src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L174) → [61–100](../src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L61) | 创建独立 ROS 上下文、节点、发布者、订阅者和等待集合 |
-| 841 | `flushInput` | [195–218](../src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L195) | 清理缓存和启动积压，取空即停，上限为 256 条或 10 ms |
-| 196、847 | `isOpen` | [190–193](../src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L190) | 只检查本地通道是否存在，主控在线状态还需核对端点 |
-| 见第 4 节 | `write` | [220–234](../src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L220) | 在原调用内复制全部字节并发布一次，失败沿用原异常分支 |
-| 513 | `read` | [236–253](../src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L236) → [123–153](../src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L123) | 从当前消息逐字节取出，耗尽后再取下一条，订阅回调不解析业务 |
-| 914 | `close` | [255–271](../src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L255) | 有匹配订阅者时最多等待 4 秒取得 DDS 确认，然后释放通道 |
+| 836–837 | `setPort`、`setBaudrate` | [167–168](../orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L167) | 保存参数用于诊断，无物理端口配置 |
+| 838–839 | `setTimeout` | [169–172](../orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L169) | 复制原单次读取超时值 2000 ms |
+| 840 | `open` | [174–188](../orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L174) → [61–100](../orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L61) | 创建独立 ROS 上下文、节点、发布者、订阅者和等待集合 |
+| 841 | `flushInput` | [195–218](../orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L195) | 清理缓存和启动积压，取空即停，上限为 256 条或 10 ms |
+| 196、847 | `isOpen` | [190–193](../orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L190) | 只检查本地通道是否存在，主控在线状态还需核对端点 |
+| 见第 4 节 | `write` | [220–234](../orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L220) | 在原调用内复制全部字节并发布一次，失败沿用原异常分支 |
+| 513 | `read` | [236–253](../orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L236) → [123–153](../orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L123) | 从当前消息逐字节取出，耗尽后再取下一条，订阅回调不解析业务 |
+| 914 | `close` | [255–271](../orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L255) | 有匹配订阅者时最多等待 4 秒取得 DDS 确认，然后释放通道 |
 
-[发送路径第 226–228 行](../src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L226)保留原始长度 `n`。适配器没有发送定时器，不合并、补发或去重。
+[发送路径第 226–228 行](../orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp#L226)保留原始长度 `n`。适配器没有发送定时器，不合并、补发或去重。
 
 ```cpp
 Frame sample;
@@ -258,13 +258,13 @@ impl_->channel->tx->publish(sample);
 
 | 触发场景 | 函数 | 原厂与改造版行号 | 状态 |
 |---|---|---|---|
-| RGB 灯光 | `Set_LightRgb_Callback` | [83](../src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L83) | 🟢 保留 |
-| 底盘速度 | `Cmd_Vel_Callback` | [130](../src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L130) | 🟢 保留 |
-| 机械臂 | `arm_cmd_Callback` | [179](../src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L179) | 🟢 保留 |
-| 升降柱 | `Lift_Column_Height_Callback` | [216](../src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L216) | 🟢 保留 |
-| 回充控制 | `Recharge_Flag_Callback` | [426](../src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L426)、[446](../src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L446) | 🟢 保留 |
-| 安全控制 | `Security_Callback` | [474](../src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L474)、[492](../src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L492) | 🟢 保留 |
-| 析构时先停车、再收臂 | `~turn_on_robot` | [880](../src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L880)、[907](../src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L907) | 🟢 保留 |
+| RGB 灯光 | `Set_LightRgb_Callback` | [83](../orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L83) | 🟢 保留 |
+| 底盘速度 | `Cmd_Vel_Callback` | [130](../orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L130) | 🟢 保留 |
+| 机械臂 | `arm_cmd_Callback` | [179](../orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L179) | 🟢 保留 |
+| 升降柱 | `Lift_Column_Height_Callback` | [216](../orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L216) | 🟢 保留 |
+| 回充控制 | `Recharge_Flag_Callback` | [426](../orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L426)、[446](../orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L446) | 🟢 保留 |
+| 安全控制 | `Security_Callback` | [474](../orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L474)、[492](../orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L492) | 🟢 保留 |
+| 析构时先停车、再收臂 | `~turn_on_robot` | [880](../orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L880)、[907](../orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L907) | 🟢 保留 |
 
 ### 离线样例 · 为什么机械臂要保留第 11 字节
 
@@ -277,7 +277,7 @@ impl_->channel->tx->publish(sample);
 | B2 | 随后输入机械臂 `[0.5, 0, 0, 0]` | `AA 01 F4 00 00 00 00 00 5F BB 7D` |
 | B3 | 原样重复 B2 | 原回调过滤重复指令，写入 0 次、发布 0 条 |
 
-[机械臂组帧](../src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L174)只更新到下标 9，却仍写出整个 11 字节数组。下标 10 在 A 中保留初始的 `00`，在 B2 中沿用速度帧的 `7D`。截短为 10 字节或强制补零都会改变原始输出。B3 的过滤发生在原业务回调，适配器只处理已经触发的写入。
+[机械臂组帧](../orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp#L174)只更新到下标 9，却仍写出整个 11 字节数组。下标 10 在 A 中保留初始的 `00`，在 B2 中沿用速度帧的 `7D`。截短为 10 字节或强制补零都会改变原始输出。B3 的过滤发生在原业务回调，适配器只处理已经触发的写入。
 
 <a id="check"></a>
 
@@ -287,15 +287,16 @@ impl_->channel->tx->publish(sample);
 |---|---|---|
 | 源码差异 | 两份原厂 ZIP 的 61 个导入文件、`a25ef67` 与 `c8aef9f` | 只涉及上述 5 个文件。Git 显示 `+305 / −4`，其中 301 行来自新增文件，另 4 行是替换 |
 | WSL 历史实测 | [2026-12-29 验收记录](verification.md#L59) | 原驱动虚拟串口 19 次写入、ROS 2 下行 19 条、模拟主控板 19 条记录，共 209 字节。该组输入的字节、长度与顺序一致 |
-| 两块目标板 | [双板验收要求](verification.md#L116) | 原生构建、网络发现和跨板收发待验证。模拟主控板未接 CM7 或 IPC-SHM |
+| 两块目标板 | [双板验收要求](verification.md#L121) | 原生构建、网络发现和跨板收发待验证。模拟主控板未接 CM7 或 IPC-SHM |
 
-在 WSL 正式仓库中运行下面的只读检查。前两条 Git 命令复现本文固定版本的差异，第三条查看此后工作区对已跟踪文件的更改。最后两条检查当前工作区边界和原厂归档。
+在 WSL 正式仓库中运行下面的只读检查。前两条 Git 命令复现本文固定版本的差异，第三条比较迁移前后提交的目录内容，第四条检查当前工作区。最后两条检查当前工作区边界和原厂归档。
 
 ```bash
 cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development
 git diff --stat a25ef67 c8aef9f -- src/
 git diff --diff-filter=M -U0 a25ef67 c8aef9f -- src/
-git diff --stat c8aef9f -- src/
+git diff --stat c8aef9f:src HEAD:orin_ws/src
+git status --short -- orin_ws/src/
 python3 tools/check_orin.py
 python3 tools/check.py --archives
 ```

@@ -20,14 +20,16 @@ class GuideHookTest(unittest.TestCase):
             self.assertIn(reason, message)
 
     def test_staged_snapshot(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        logs = ROOT / "log"
+        logs.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="guide-", dir=logs) as tmp:
             self.repo = Path(tmp)
             self.git("init", "-q")
             self.git("config", "user.name", "Guide test")
             self.git("config", "user.email", "guide@example.invalid")
             self.git("config", "commit.gpgSign", "false")
             self.git("config", "core.hooksPath", ".githooks")
-            shutil.copytree(ROOT / "src", self.repo / "src", copy_function=shutil.copyfile)
+            shutil.copytree(ROOT / "orin_ws/src", self.repo / "orin_ws/src", copy_function=shutil.copyfile)
             for name in [GUIDE, ".gitattributes", ".gitignore", "tools/check.py", "tools/check_orin.py",
                          "references/manifest.json", ".githooks/pre-commit"]:
                 dest = self.repo / name
@@ -60,7 +62,7 @@ class GuideHookTest(unittest.TestCase):
             guide.write_text(original, encoding="utf-8")
             # Staging an illegal driver and then restoring it only in the
             # worktree must not hide the staged change, or vice versa.
-            driver = self.repo / "src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp"
+            driver = self.repo / "orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp"
             clean = driver.read_bytes()
             modified = clean.replace(b"Sampling_Time =", b"Sampling_Time = 2 *", 1)
             self.assertNotEqual(clean, modified)
