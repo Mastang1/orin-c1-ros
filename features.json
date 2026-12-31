@@ -53,7 +53,7 @@
     {
       "id": "controller_ipcs",
       "status": "planned",
-      "evidence": "需求 IPCS-01 和 docs/CONTROLLER_DESIGN.md 第 6 节。已核对本地驱动接口，实板分发和实际报文上行尚未实现。"
+      "evidence": "执行和审核状态见 plan.md。P1 南向抽象接口设计，P2 IPCS 实现，P3 南北向集成设计。各阶段交付后停止待审。需求 IPCS-01，技术约束见 docs/CONTROLLER_DESIGN.md 第 6 节。"
     },
     {
       "id": "local_loop",

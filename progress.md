@@ -8,16 +8,15 @@
 
 **2026-12-31**　已在 `AGENTS.md` 的每次调用必读章节明确，`src/ipcs_new/` 是嵌入式驱动，当前 Windows / WSL 环境无法编译通过。本地仅做源码分析和 ROS 2 模拟验证。驱动构建与实板收发仍待验证。
 
-## 下一阶段 · IPCS-01
+## 南向通信交接 · IPCS-01
 
-[需求](docs/REQUIREMENTS.md#ipcs-01) · [接入计划与验收](docs/CONTROLLER_DESIGN.md#ipcs-plan) · [本地文件地图](AGENTS.md#文件地图)
+**接手先读 [plan.md](plan.md)**。阶段状态、交付物和用户审核结论以该文件为准。每次只处理一个阶段，交付即停止。
+
+[需求](docs/REQUIREMENTS.md#ipcs-01) · [板级约束与验收](docs/CONTROLLER_DESIGN.md#ipcs-plan) · [本地文件地图](AGENTS.md#文件地图)
 
 - [x] 按[南北向分层](docs/CONTROLLER_DESIGN.md#gateway-layout)整理控制端。北向负责 ROS 2 收发，南向预留给 CM7 驱动。包根仅 `main.cpp` 一个 C++ 入口。
 - [x] 登记 `src/ipcs_new/` 独立源码目录，核对用户态驱动 API 与示例。当前 `controller_gateway` 仍在模拟运行。
-- [ ] 与 BSP、CM7 端核对通道、内存布局和实际报文映射，确定库与模块的交付方式。
-- [ ] 实现控制端 IPCS 生命周期和下行分发，覆盖六类指令、重复帧和退出尾帧。
-- [ ] 接入真实上行，实板禁用模拟定时器。验证断流无伪帧、恢复不重放。
-- [ ] 完成 WSL 隔离回归、内网构建和主控板与 CM7 双向逐帧对照。
+- [x] 2026-12-31 已登记三个阶段。登记时仅有北向模拟闭环，尚未执行 P1。先设计可替换的接口和签名，审核后再开发 IPCS 实现，最后单独设计北向收发与南向分发。
 
 ## 版本同步
 

@@ -14,6 +14,12 @@
 - `src/ipcs_new/` 是面向主控板的嵌入式 IPCS 驱动工程，在当前 Windows / WSL Ubuntu 环境无法编译通过。本机仅查阅源码、核对接口和分析报文。不要尝试编译驱动或其示例，也不要为使其在本机编译而修改驱动。
 - WSL 仍可独立构建 `orin_ws/` 和 `controller_ws/`，用模拟端验证 ROS 2 通信。驱动编译需使用匹配目标板 BSP 的构建环境，真实收发需在主控板与 CM7 上验证。分别记录验证状态，不得用模拟结果代替实板结论。
 
+## 每次调用必读 · 南向通信计划
+
+完成模型与 IPCS 环境核验后，先读仓库根目录 [plan.md](plan.md) 的阶段表和[进度](progress.md)，再按任务查阅对应章节。更换 Agent、恢复会话或分配子任务时同样适用。
+
+处理主控板与 CM7 通信时，每次只执行一个阶段。交付后将 `plan.md` 标为待审核，记录结果，完成本阶段的检查和提交推送即停止。只有用户明确审核通过才可进入下一阶段。修改意见只在当前阶段处理，P3 完成也须停止。阶段状态统一在 `plan.md` 维护。
+
 ## 操作范围
 
 - 仅使用命令行和非交互脚本处理本项目。禁止使用 Computer Use、桌面控制、浏览器自动化、模拟键鼠、截图或界面操作。不得通过脚本或其他工具间接控制电脑。
@@ -21,8 +27,8 @@
 
 ## 项目目标
 
-保留 WSL Ubuntu 22.04、ROS 2 Humble 双端模拟闭环。下一阶段在主控板 `controller_gateway` 中开发 IPCS 下行分发和真实报文上行。
-先读[进度](progress.md)。项目范围、原始帧兼容要求与验收条件统一维护在[通信改造需求](docs/REQUIREMENTS.md)。
+保留 WSL Ubuntu 22.04、ROS 2 Humble 双端模拟闭环。主控板 `controller_gateway` 的南向工作按接口设计、IPCS 实现、南北向集成设计分阶段送审。
+项目范围、原始帧兼容要求与验收条件统一维护在[通信改造需求](docs/REQUIREMENTS.md)。
 按[文档索引](docs/INDEX.md)查阅相关资料。部署步骤见[使用手册](docs/USER_GUIDE.md)。
 
 ## 快速开始
@@ -53,7 +59,7 @@ bash init.sh loop
 | 北向 ROS 2 | 包内 `northbound_transport/`。`src/controller_gateway.cpp` 负责 `on_command`、`on_feedback_timer` 和 `stop`。帧分类和模拟编码见 `src/frame_codec.cpp`，头文件和测试见同目录下的 `include/controller_gateway/` 和 `test/` |
 | 南向 CM7 | 包内 `southbound_transport/README.md`。后续按链路放置双向驱动，当前未接入 IPCS。见[南北向分层](docs/CONTROLLER_DESIGN.md#gateway-layout)。跨端回归用 `tools/verify_loop.py` |
 | 内网构建和离线交付 | `controller_ws/recipes-ros-controller/controller_gateway/controller-gateway_0.1.0.bb` 与同目录 `files/offline/` |
-| IPCS 接入范围与顺序 | [需求 IPCS-01](docs/REQUIREMENTS.md#ipcs-01) 和 [主控板后续计划](docs/CONTROLLER_DESIGN.md#ipcs-plan) |
+| IPCS 范围与审核 | [阶段状态与停止条件](plan.md) · [需求 IPCS-01](docs/REQUIREMENTS.md#ipcs-01) · [技术约束](docs/CONTROLLER_DESIGN.md#ipcs-plan) |
 
 ### IPCS 本地源码
 
@@ -74,7 +80,7 @@ bash init.sh loop
 1. 先查 [文档索引](docs/INDEX.md)，每次只读一份与任务相关的文档。大文件先查目录，再查行号。
 2. 参考资料来自 `C:\Users\tangyp\Documents\Codex\2026-12-28\new-chat-3\work` 中的厂家交付副本。
    以 20261210 两个 Orin ZIP 为准。早期手工复制的 `_car/src` 不作为依据。
-3. 用户已确认进入实现阶段。双端已在 WSL 模拟闭环验证。禁止把模拟结果当成上板验证。需求调整直接更新需求文件，未确认的技术选项单独标明。
+3. 双端已在 WSL 模拟闭环验证。南向开发按 [plan.md](plan.md) 逐阶段审核。禁止把模拟结果当成上板验证。需求调整直接更新需求文件，未确认的技术选项单独标明。
 4. 只替换通信边界。原事件、周期和条件控制发送。每次原 `write` 都在同一调用内发布一条下行消息，禁止另设发送定时器、合并、补发或去重。保持业务话题、类型、单位、组帧、校验和解析流程。
 5. 每次原始写入的长度、每个字节和先后次序都属于兼容性要求。发现异常先记录并复现。
 6. 上行数据按序还原为字节流，原读取点逐字节消费。不得在订阅回调中另行解析或发布业务结果。模拟反馈周期只控制模拟数据源。

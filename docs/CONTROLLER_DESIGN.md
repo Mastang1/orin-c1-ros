@@ -8,7 +8,7 @@
 
 **当前模拟实现**　按到达顺序接收并打印全部指令字节，提取合规速度作为模拟状态，按固定周期发出底盘反馈。机械臂等指令仅在本地记录收到。实际位置积分、原业务发布都留在 Orin。
 
-下一阶段见[第 6 节 IPCS 接入计划](#ipcs-plan)。
+执行顺序和用户审核状态见[南向通信计划](../plan.md)，技术约束见[第 6 节](#ipcs-plan)。
 
 ## 1. 边界与对应位置
 
@@ -231,7 +231,7 @@ ros2 topic hz /controller/out/feedback_frame
 上行  Orin ← 北向 ROS 2 发布 ← 帧边界与校验 ← 南向 IPCS 接收 ← CM7
 ```
 
-### 6.1 先确定板级接口
+### 6.1 IPCS 实现前核对板级接口
 
 本地 `src/ipcs_new/` 含 Linux IPCF 驱动与回显示例。尚未找到本车的 IPCS 报文路由表。实施前用板端 BSP 与 CM7 的实际配置完成以下对照。
 
@@ -239,15 +239,17 @@ ros2 topic hz /controller/out/feedback_frame
 - 按六类下行指令和三类上行反馈记录实例、通道、方向、managed 或 unmanaged、缓冲区容量、帧边界和通知方式。核对共享内存布局、中断 ID 与对端核。若有传输封装，明确其与原始帧的边界。
 - 确认同一实例的线程归属、对端重启行为、发送失败后的缓冲区所有权和回收方法。示例的逐包等待回显不作为业务握手。
 
-### 6.2 开发顺序
+### 6.2 分阶段技术检查项
 
-| 顺序 | 修改入口 | 完成标志 |
+按[南向通信计划](../plan.md)逐阶段送审。P1 先定义与驱动无关的接口和完整函数签名，P2 按审核后的接口开发 IPCS。P3 仅设计南北向集成。下表列出目标行为，集成代码和实板结果须在真正实施后单独验证。
+
+| 适用阶段 | 设计或实现入口 | 检查要点 |
 |---|---|---|
-| 1. 适配与隔离 | 在 `southbound_transport/ipcs/` 封装 IPCS 生命周期，调整本包 CMake、依赖和 Yocto 配方。届时将 `tools/check.py` 的 IPC 依赖检查限定到获准的控制端适配范围 | 实板初始化后检查对端就绪，失败可诊断，无静默模拟回退。WSL 无驱动也能构建测试，Orin 不增加 IPCS 依赖 |
-| 2. 下行分发 | `northbound_transport/src/controller_gateway.cpp` 的 `on_command` 和 `northbound_transport/src/frame_codec.cpp` 的 `classify_command` | 保留原始数据与校验，按确认的路由发送。异常布局、长度、帧尾或 BCC 失败时拒绝分发。资源耗尽或发送失败能区分记录，不阻塞等待对端回显 |
-| 3. 真实上行 | 从 IPCS 接收回调接管 `feedback_->publish` 的数据来源，隔离构造函数中的 `create_wall_timer` 和 `on_feedback_timer` | 按长度与报文边界校验后发布。实板不调用 `encode_feedback(velocity_)`，不产生固定 50 Hz 假反馈。轮询如有需要只驱动接收 |
-| 4. 停止与故障恢复 | `ControllerGateway::stop`、接收线程与在途回调 | 先停止新工作，等待回调退出并按所有权回收资源，再释放实例和 ROS 端点。覆盖未就绪、队列满、断流、恢复和正常退出 |
-| 5. 验收 | 包内 `northbound_transport/test/`、后续南向测试、`tools/verify_loop.py`、内网 Scarthgap 及双端日志 | WSL 假接口录制分发、回放真实格式上行。再在隔离板端对照 ROS、IPCS 和 CM7 记录，核对数量、长度、字节、顺序、断流零输出与恢复。单独记录实板证据 |
+| P2 适配与隔离 | 在 `southbound_transport/ipcs/` 封装 IPCS 生命周期，调整本包 CMake、依赖和 Yocto 配方。届时将 `tools/check.py` 的 IPC 依赖检查限定到获准的控制端适配范围 | 实板初始化后检查对端就绪，失败可诊断，无静默模拟回退。WSL 无驱动也能构建测试，Orin 不增加 IPCS 依赖 |
+| P3 下行分发设计 | `northbound_transport/src/controller_gateway.cpp` 的 `on_command` 和 `northbound_transport/src/frame_codec.cpp` 的 `classify_command` | 保留原始数据与校验，按确认的路由发送。异常布局、长度、帧尾或 BCC 失败时拒绝分发。资源耗尽或发送失败能区分记录，不阻塞等待对端回显 |
+| P3 真实上行设计 | 从 IPCS 接收回调接管 `feedback_->publish` 的数据来源，隔离构造函数中的 `create_wall_timer` 和 `on_feedback_timer` | 按长度与报文边界校验后发布。实板不调用 `encode_feedback(velocity_)`，不产生固定 50 Hz 假反馈。轮询如有需要只驱动接收 |
+| P2 驱动及 P3 集成设计 | `ControllerGateway::stop`、接收线程与在途回调 | 先停止新工作，等待回调退出并按所有权回收资源，再释放实例和 ROS 端点。覆盖未就绪、队列满、断流、恢复和正常退出 |
+| P3 验收方案 | 包内 `northbound_transport/test/`、后续南向测试、`tools/verify_loop.py`、内网 Scarthgap 及双端日志 | WSL 假接口录制分发、回放真实格式上行。再在隔离板端对照 ROS、IPCS 和 CM7 记录，核对数量、长度、字节、顺序、断流零输出与恢复。单独记录实板证据 |
 
 ### 6.3 接口核对依据
 
