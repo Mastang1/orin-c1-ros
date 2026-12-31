@@ -470,7 +470,7 @@ export R680A_FRAME_RX=/wheeltec/frame_rx
 
 ## 更新记录
 
-- 2026-12-31　IPCS Stub Test 已通过用户审核。[P1 接口设计](CONTROLLER_DESIGN.md#southbound-p1)仅定义南向抽象接口。沿用第 4 步运行模拟节点，IPCS 通道测试仍单独启动，无需重新构建或部署。
+- 2026-12-31　IPCS Stub Test 已通过用户审核。[P1 接口设计](CONTROLLER_DESIGN.md#southbound-p1)采用 C++11 纯虚接口与独立实现类，停止时由实现类释放资源。沿用第 4 步运行模拟节点，IPCS 通道测试仍单独启动，无需重新构建或部署。
 - 2026-12-31　增加独立的 IPCS 通道测试及 Yocto 配方，配置位于 `southbound_transport/ipcs/config/output/`。运行 ROS 2 模拟闭环时无需安装此测试程序。
 - 2026-12-31　[配置参考目录](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/config/output/)收录原始头文件、C 源文件和 9 张截图，供查阅与比对。无需重新构建或部署。
 - 2026-12-31　新增[串口业务帧协议](../refs/up-down-frames.md)。核对报文时，按上行（北向）查反馈帧，按下行（南向）查指令帧。本次仅更新参考资料和文档，无需重新构建或部署。
