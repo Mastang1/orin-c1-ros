@@ -25,6 +25,7 @@ Git 操作只在 Windows PowerShell 中用 Git for Windows 执行。共享仓库
 
 ## 已验证
 
+- 2026-12-31，Windows 下将 [config 参考资料](refs/config/)完整复制到仓库。4 个子目录、11 个文件共 2,411,539 字节，复制前后的源文件与副本逐项核对路径、大小及 SHA-256，全部一致。
 - 2026-12-31，南北向重构后在 WSL Humble 单独构建安装 `controller_gateway`，`colcon test-result` 汇总 8 项通过。使用已有 Orin 安装在本机域 81 验证默认话题，正常 19 次写入、断流回放 4 次写入和退出尾帧均通过。记录在 `log/loop-7ypqazy_/`。离线安装与回退等 4 项测试通过。
 - 2026-12-31，BitBake 2.8.1 离线解包后逐字节核对 13 个包文件和 6 个离线工具文件。使用解包源码在 WSL x86_64 关闭测试全新构建，暂存安装的节点与 ament 索引检查通过。内网 ARM64 交叉构建和实板 IPCS 收发待验证。
 - 2026-12-31，核对 `c939bf0..0e1cbb7`，`orin_ws/` 和 `controller_ws/` 均无差异。`src/ipcs_new/` 未纳入父仓库。Windows 和 WSL 均通过离线检查和 7 项 Orin 边界测试。本轮未重跑双端闭环或实板测试。下一步与 BSP、CM7 端确认 IPCS 通道及报文映射。
