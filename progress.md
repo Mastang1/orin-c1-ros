@@ -24,6 +24,7 @@ Git 操作只在 Windows PowerShell 中用 Git for Windows 执行。共享仓库
 
 ## 已验证
 
+- 2026-12-31，核对 `c939bf0..0e1cbb7`，`orin_ws/` 和 `controller_ws/` 均无差异。`src/ipcs_new/` 未纳入父仓库。Windows 和 WSL 均通过离线检查和 7 项 Orin 边界测试。本轮未重跑双端闭环或实板测试。下一步与 BSP、CM7 端确认 IPCS 通道及报文映射。
 - 2026-12-30，[板端 README](controller_ws/recipes-ros-controller/controller_gateway/files/offline/README.md) 和手册已同步单串口测试步骤。README 命令通过 shell 语法检查，未重新打包。
 - 2026-12-30，复现 Windows Git 从子树归档时默认转成 CRLF。用 `git -c core.autocrlf=false archive` 导出的内网包共 17 个文件，逐个与工作区字节一致，两个安装管理脚本均有执行位。
 - 2026-12-30，主控板导入包根目录改为 `recipes-ros-controller/`，对应内网 `meta-test/`。主控板源码移至其中的 `src/controller_gateway/`，配方位于 `controller_gateway/`。WSL 原构建缓存归档到 `.wsl/controller-build-a61c543/`。双端闭环、BitBake 解析和离线取源、原生打包、安装收发、回退与卸载通过。[验收记录](docs/verification.md#主控板离线安装包回归)。
