@@ -6,7 +6,7 @@ from pathlib import Path
 
 from check_orin import (
     CMAKE, DRIVER, EDITS, HEADER, MANIFEST, PORT_CPP, PORT_H, PORT_INCLUDE,
-    ROOT, check_local_ipcs, verify, working_files,
+    ROOT, STUB_FILES, STUB_ROOT, check_local_ipcs, verify, working_files,
 )
 
 
@@ -58,6 +58,23 @@ class OrinBoundaryTest(unittest.TestCase):
                 verify({**self.port, header.relative_to(root).as_posix(): b""})
             (root / "src/turn_on_wheeltec_robot").mkdir()
             with self.assertRaisesRegex(ValueError, "只允许"):
+                check_local_ipcs(root)
+
+    def test_standalone_ipcs_stub_is_scoped(self):
+        stub_files = {f"{STUB_ROOT}/{name}": b"fixture" for name in STUB_FILES}
+        self.assertEqual(verify({**self.port, **stub_files}), "ros-port")
+        with self.assertRaisesRegex(ValueError, "超出许可范围"):
+            verify({**self.port, **stub_files, f"{STUB_ROOT}/extra.cpp": b""})
+        (ROOT / "log").mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="stub-layout-", dir=ROOT / "log") as tmp:
+            root = Path(tmp)
+            for name in stub_files:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            check_local_ipcs(root)
+            (root / STUB_ROOT / "package.xml").touch()
+            with self.assertRaisesRegex(ValueError, "非预期"):
                 check_local_ipcs(root)
 
     def test_only_complete_snapshots(self):

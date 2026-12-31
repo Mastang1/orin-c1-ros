@@ -128,6 +128,7 @@ def check_packages():
     names = {}
     layer = ROOT / "controller_ws/recipes-ros-controller"
     controller = layer / "src"
+    standalone = controller / "controller_gateway/southbound_transport/ipcs/stub_test"
     require_plain(layer)
     require(not (layer.parent / "src").exists(), "旧 controller_ws/src 与配方源码不能共存")
     for local in (ROOT / "log", ROOT / ".wsl", ROOT / ".wsl/deps"):
@@ -156,7 +157,8 @@ def check_packages():
             ".cpp", ".cc", ".h", ".hpp", ".py", ".cmake",
         ):
             body = path.read_text(encoding="utf-8-sig", errors="replace")
-            require(not IPC_DEPENDENCY.search(body), f"检测到 IPC-SHM 依赖 {path}")
+            if path not in (standalone / "main.cpp", standalone / "compat/ipc-types.h"):
+                require(not IPC_DEPENDENCY.search(body), f"检测到 IPC-SHM 依赖 {path}")
     require(ORIGINAL_PACKAGES <= names.keys(), f"缺失包 {ORIGINAL_PACKAGES - names.keys()}")
     require(names.get("controller_gateway") == controller / "controller_gateway/package.xml",
             "主控板包位置错误或缺失")
@@ -164,7 +166,8 @@ def check_packages():
     version = package.findtext("version")
     folder = layer / "controller_gateway"
     recipe = folder / f"controller-gateway_{version}.bb"
-    require(list(layer.glob("*/*.bb")) == [recipe], "主控板配方位置或版本与 package.xml 不符")
+    test_recipe = layer / "ipcs-stub-test/ipcs-stub-test_0.1.0.bb"
+    require(set(layer.glob("*/*.bb")) == {recipe, test_recipe}, "主控板配方位置或版本不符")
     for name in ("make_bundle.py", "manage.py", "install.sh", "uninstall.sh", "setup.sh", "README.md"):
         path = folder / "files/offline" / name
         require_plain(path)

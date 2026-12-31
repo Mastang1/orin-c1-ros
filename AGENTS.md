@@ -44,7 +44,7 @@ bash init.sh loop
 ## 唯一工作区
 
 - 本机所有项目操作都以 `/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development` 为根目录。Windows 对应 `C:\tangyapeng\wsl_workspace\_car_wsl_development`，两者访问同一份文件。后续会话先确认当前路径，再从这里读取、编辑、构建、安装、运行、测试、打包及提交。
-- 两端使用并列的真实目录 `orin_ws/` 和 `controller_ws/`。源码分别为 `orin_ws/src/` 和 `controller_ws/recipes-ros-controller/src/`。控制端直接向内网 meta-test 层交付 `recipes-ros-controller/`，配方放在该目录下的 `controller_gateway/`。仓库根 `src/` 仅允许可选的本地参考目录 `src/ipcs_new/`，不得恢复根目录 ROS 工程。禁止在 WSL 主目录、缓存或临时目录另建开发工作区，禁止用外部源码软链接或路径变量重定向工作区。
+- 两端使用并列的真实目录 `orin_ws/` 和 `controller_ws/`。源码分别为 `orin_ws/src/` 和 `controller_ws/recipes-ros-controller/src/`。控制端直接向内网 meta-test 层交付 `recipes-ros-controller/`，配方放在该目录下的 `controller_gateway/`。仓库根 `src/` 仅允许可选的本地驱动 `src/ipcs_new/` 和同级的最小替身 `src/ipcs_new_stub/`，不得恢复根目录 ROS 工程。禁止在 WSL 主目录、缓存或临时目录另建开发工作区，禁止用外部源码软链接或路径变量重定向工作区。
 - 在根目录执行 `bash init.sh build` 构建两端，或执行 `bash init.sh loop` 构建并运行模拟闭环。手工构建须进入对应的 `orin_ws/` 或 `controller_ws/`，不得在根目录或任何 `src/` 内直接执行 `colcon build`。每端的 `build/`、`install/`、`log/` 只放在本端工作区内。启动前只加载本仓库的新安装并核对包前缀。
 - 共享闭环记录放在根目录 `log/`。仅本机使用的依赖和迁移前构建记录保存在 `.wsl/`。上述生成物不提交、不打包上板。清理时先确认真实路径和文件性质，不得删除源码或跟随链接清理。未经明确授权，保留共享目录中的现有内容。
 - Orin 驱动入口为 `orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp`。原车消息、串口和 Ackermann 依赖、机械臂应用分别位于 `orin_ws/src/wheeltec_robot_msg/`、`orin_ws/src/depend/`、`orin_ws/src/stepper_arm/`。主控板包为 `controller_ws/recipes-ros-controller/src/controller_gateway/`。
@@ -57,7 +57,7 @@ bash init.sh loop
 | Orin 串口替换与边界检查 | `orin_ws/src/turn_on_wheeltec_robot/src/{wheeltec_robot.cpp,ros_frame_port.cpp}`、`tools/check_orin.py` |
 | 控制端入口 | `controller_ws/recipes-ros-controller/src/controller_gateway/` 包根的 `main.cpp` 调用 `northbound_transport/src/run.cpp`。包根只保留这一个 C++ 源文件及构建所需的 `CMakeLists.txt`、`package.xml` |
 | 北向 ROS 2 | 包内 `northbound_transport/`。`src/controller_gateway.cpp` 负责 `on_command`、`on_feedback_timer` 和 `stop`。帧分类和模拟编码见 `src/frame_codec.cpp`，头文件和测试见同目录下的 `include/controller_gateway/` 和 `test/` |
-| 南向 CM7 | 包内 `southbound_transport/README.md`。后续按链路放置双向驱动，当前未接入 IPCS。见[南北向分层](docs/CONTROLLER_DESIGN.md#gateway-layout)。跨端回归用 `tools/verify_loop.py` |
+| 南向 CM7 | 包内 `southbound_transport/README.md`。独立 C++11 测试位于 `ipcs/stub_test/`，WSL 用 `python3 tools/test_ipcs_stub.py -v` 验收本地替身。ROS 节点尚未接入 IPCS。见[南北向分层](docs/CONTROLLER_DESIGN.md#gateway-layout)。跨端回归用 `tools/verify_loop.py` |
 | 内网构建和离线交付 | `controller_ws/recipes-ros-controller/controller_gateway/controller-gateway_0.1.0.bb` 与同目录 `files/offline/` |
 | IPCS 范围与审核 | [阶段状态与停止条件](plan.md) · [需求 IPCS-01](docs/REQUIREMENTS.md#ipcs-01) · [技术约束](docs/CONTROLLER_DESIGN.md#ipcs-plan) |
 

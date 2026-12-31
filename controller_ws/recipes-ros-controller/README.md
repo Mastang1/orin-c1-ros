@@ -10,6 +10,7 @@
 meta-test/
 ├── conf/layer.conf
 └── recipes-ros-controller/
+    ├── ipcs-stub-test/ipcs-stub-test_0.1.0.bb
     ├── controller_gateway/
     │   ├── controller-gateway_0.1.0.bb
     │   └── files/offline/
@@ -23,10 +24,13 @@ meta-test/
         │   ├── src/
         │   └── test/
         └── southbound_transport/
-            └── README.md
+            ├── README.md
+            └── ipcs/
+                ├── config/output/
+                └── stub_test/
 ```
 
-保留完整的 `src/controller_gateway/`。`main.cpp` 调用北向 ROS 2 入口，北向子目录带有自己的 CMake 构建规则。南向目录预留给 CM7 驱动，本版不参与编译。升级时请用完整新目录替换已备份的旧目录，避免混入旧的 `src/`、`include/` 和 `test/`。
+保留完整的 `src/controller_gateway/`。`main.cpp` 调用北向 ROS 2 入口，北向子目录带有自己的 CMake 构建规则。[南向独立测试](src/controller_gateway/southbound_transport/README.md)由 `ipcs-stub-test` 配方单独编译。升级时请用完整新目录替换已备份的旧目录，避免混入旧的 `src/`、`include/` 和 `test/`。
 
 若 `meta-test/conf/layer.conf` 已有 `${LAYERDIR}/recipes-*/*/*.bb` 即可发现，无需重复添加。只有没有匹配规则时才追加以下一行。若曾为旧版追加过带 `controller_ws/` 的专用规则，移除该旧规则。
 

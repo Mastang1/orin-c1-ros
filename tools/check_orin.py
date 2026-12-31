@@ -15,6 +15,13 @@ MANIFEST = "references/manifest.json"
 # Exact manifest from a25ef67aa457f9fe1e3be1fea6e77b10f3ae46b0. No Git history needed.
 MANIFEST_SHA = "2d70517b4bee3dfb4cc3626e598cc3c8e5e569fc123393acfaf60c4d2433f016"
 ORIN_SRC = "orin_ws/src"
+STUB_ROOT = "src/ipcs_new_stub"
+STUB_FILES = {
+    "ipcs_cores/mpu/ipc-shm.h",
+    "mpu/os_uio/Makefile",
+    "mpu/os_uio/ipc-shm-stub.c",
+}
+STUB_OUTPUTS = {"mpu/os_uio/libipc-shm.a", "mpu/os_uio/ipc-shm-stub.o"}
 BASE = ORIN_SRC + "/turn_on_wheeltec_robot/"
 DRIVER = BASE + "src/wheeltec_robot.cpp"
 HEADER = BASE + "include/turn_on_wheeltec_robot/wheeltec_robot.h"
@@ -76,7 +83,10 @@ def verify(files):
             raise ValueError(f"{path} 含 Serial 接口之外的改动，请与 a25ef67 逐字节比对")
         changed.add(path)
 
-    added = set(files) - set(expected) - {MANIFEST}
+    stub = {f"{STUB_ROOT}/{name}" for name in STUB_FILES}
+    if stub.intersection(files) and not stub.issubset(files):
+        raise ValueError("IPCS Stub 文件不完整")
+    added = set(files) - set(expected) - {MANIFEST} - stub
     unexpected = added - {PORT_H, PORT_CPP}
     if unexpected:
         raise ValueError(f"Orin 新增文件超出许可范围 {sorted(unexpected)}")
@@ -98,19 +108,37 @@ def require_plain(path):
 
 
 def check_local_ipcs(root):
-    """Only the optional, untracked IPCS reference may occupy the legacy root."""
+    """Keep the driver local and only allow the standalone Stub next to it."""
     src = root / "src"
     if not os.path.lexists(src):
         return
     require_plain(src)
-    if not src.is_dir() or [p.name for p in src.iterdir()] != ["ipcs_new"]:
-        raise ValueError("根目录 src/ 只允许本地参考目录 ipcs_new/")
-    path = src
-    for name in ("ipcs_new", "ipcs_cores", "mpu", "ipc-shm.h"):
-        path = path / name
+    if not src.is_dir() or any(p.name not in {"ipcs_new", "ipcs_new_stub"} for p in src.iterdir()):
+        raise ValueError("根目录 src/ 只允许 ipcs_new/ 和 ipcs_new_stub/")
+    driver = src / "ipcs_new"
+    if os.path.lexists(driver):
+        path = driver
         require_plain(path)
-    if not path.is_file():
-        raise ValueError("本地参考目录缺少 src/ipcs_new/ipcs_cores/mpu/ipc-shm.h")
+        for name in ("ipcs_cores", "mpu", "ipc-shm.h"):
+            path = path / name
+            require_plain(path)
+        if not path.is_file():
+            raise ValueError("本地参考目录缺少 src/ipcs_new/ipcs_cores/mpu/ipc-shm.h")
+
+    stub = root / STUB_ROOT
+    if os.path.lexists(stub):
+        require_plain(stub)
+        found = set()
+        for path in stub.rglob("*"):
+            require_plain(path)
+            name = path.relative_to(stub).as_posix()
+            if path.is_dir() and any(f.startswith(name + "/") for f in STUB_FILES):
+                continue
+            if not path.is_file() or name not in STUB_FILES | STUB_OUTPUTS:
+                raise ValueError(f"IPCS Stub 目录出现非预期内容 {name}")
+            found.add(name)
+        if not STUB_FILES.issubset(found):
+            raise ValueError("IPCS Stub 文件不完整")
 
 
 def working_files(root):

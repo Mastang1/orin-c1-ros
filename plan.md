@@ -2,7 +2,7 @@
 
 ## 接手先读
 
-**当前进度**　2026-12-31 已登记计划。三个阶段均未开始。收到用户启动指示后，从 P1 开始。
+**当前进度**　2026-12-31，独立的 [IPCS Stub 编译与收发验证](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)已交付，待审核。WSL 已完成最小替身验收，Yocto ARM64 构建及板端 UIO 与 CM7 联调待验证。P1 至 P3 尚未启动。
 
 | 阶段 | 本次允许交付的内容 | 状态 | 用户审核记录 |
 |---|---|---|---|
@@ -29,7 +29,7 @@
 
 ## 已有链路和约束
 
-基线 `795d9e8`。主控板包位于 [controller_gateway/](controller_ws/recipes-ros-controller/src/controller_gateway/)。[北向节点](controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/controller_gateway.cpp) 已能接收 Orin 指令并打印，按最后的有效速度以默认 50 Hz 发布模拟反馈。[南向目录](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 仅作预留，尚未连接 CM7。
+基线 `795d9e8`。主控板包位于 [controller_gateway/](controller_ws/recipes-ros-controller/src/controller_gateway/)。[北向节点](controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/controller_gateway.cpp) 已能接收 Orin 指令并打印，按最后的有效速度以默认 50 Hz 发布模拟反馈。[南向目录](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 包含独立测试工程，ROS 节点尚未连接 CM7。
 
 - 下行从 `/controller/in/command_frame` 接收速度、机械臂、灯光、升降、回充及安全控制指令。正常链路每条有效指令顺序分发一次，保留全部 11 字节，包括机械臂尾字节、重复写入、停车和收臂。非法帧不得分发。
 - 上行将 CM7 的底盘 24 字节、测距 19 字节、回充 8 字节有效帧按到达顺序发布至 `/controller/out/feedback_frame`。实板没有新帧就不发布，不合成反馈、不重放旧帧。

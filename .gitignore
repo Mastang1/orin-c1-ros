@@ -4,6 +4,9 @@
 /.wsl/
 # Local IPCS driver checkout, independently versioned.
 /src/ipcs_new/
+/src/ipcs_new_stub/mpu/os_uio/ipc-shm-stub.o
+/src/ipcs_new_stub/mpu/os_uio/libipc-shm.a
+/controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/stub_test/build/
 /orin_ws/build/
 /orin_ws/install/
 /orin_ws/log/

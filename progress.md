@@ -19,13 +19,22 @@
 - [x] 2026-12-31 已登记三个阶段。登记时仅有北向模拟闭环，尚未执行 P1。先设计可替换的接口和签名，审核后再开发 IPCS 实现，最后单独设计北向收发与南向分发。
 - [x] 2026-12-31 已将[串口业务帧协议](refs/up-down-frames.md)原样复制到 `refs/`，源文件与副本的 SHA-256 一致。[南向通信计划](plan.md#顶层南北向通信的业务帧)已明确上行反馈为北向、下行指令为南向。
 
+## IPCS 独立验证 · 待审核
+
+2026-12-31，已将 `refs/config` 整体移至 [ipcs/config](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/config/)，11 个文件逐一与移位前 Git 对象核对，内容一致。[独立测试工程](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/stub_test/)共用两份 EB 配置和一份 Makefile。WSL 使用 [ipcs_new_stub](src/ipcs_new_stub/)，板端使用 [Yocto 配方](controller_ws/recipes-ros-controller/ipcs-stub-test/ipcs-stub-test_0.1.0.bb)从指定的真实驱动源码编译 UIO 库。操作见[通道测试说明](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)。
+
+- WSL Ubuntu 22.04 x86_64，GCC/G++ 11.4。清理后默认 Makefile 构建通过。`python3 tools/test_ipcs_stub.py -v` 的 5 组用例覆盖两个实例全部 9 个通道、托管缓冲区归还、非托管补零、输入边界、收发与 SIGTERM。另用临时链接替身核对初始化失败、就绪超时、发送失败、在途回调退出和归还失败。
+- 源码核对 9 个用户态函数签名。BitBake 2.8.1 离线解析并逐字节核对 5 个解包输入，记录构建参数验证默认内核模块路径、显式覆盖和缺少 kernel.release 时的失败。解包后以 WSL 替身编译并验证安装命令。
+- Windows 和 WSL 离线检查及 8 项 Orin 边界用例通过。WSL 域 87 运行 `bash init.sh loop`，主控板 8 项通过，正常下行 19 次、断流回放 4 次及退出尾帧通过，日志 `log/loop-7fojlfk_/`。离线安装包回归 4 项通过。
+- Yocto ARM64 真实交叉编译、内核模块加载和两侧硬件收发待在匹配的 BSP 与 CM7 上验证。后续阶段见[计划](plan.md)。
+
 ## 版本同步
 
 Git 操作只在 Windows PowerShell 中用 Git for Windows 执行。共享仓库使用 [GitHub](https://github.com/Mastang1/orin-c1-ros) 的 `main`。每次更新通过检查后提交，由本地钩子自动推送，随后核对两端提交号。详见[钩子设置与失败重试](docs/verification.md)。此项只影响开发流程。
 
 ## 已验证
 
-- 2026-12-31，Windows 下将 [config 参考资料](refs/config/)完整复制到仓库。4 个子目录、11 个文件共 2,411,539 字节，复制前后的源文件与副本逐项核对路径、大小及 SHA-256，全部一致。
+- 2026-12-31，Windows 下将 [config 参考资料](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/config/)完整复制到仓库。4 个子目录、11 个文件共 2,411,539 字节，复制前后的源文件与副本逐项核对路径、大小及 SHA-256，全部一致。
 - 2026-12-31，南北向重构后在 WSL Humble 单独构建安装 `controller_gateway`，`colcon test-result` 汇总 8 项通过。使用已有 Orin 安装在本机域 81 验证默认话题，正常 19 次写入、断流回放 4 次写入和退出尾帧均通过。记录在 `log/loop-7ypqazy_/`。离线安装与回退等 4 项测试通过。
 - 2026-12-31，BitBake 2.8.1 离线解包后逐字节核对 13 个包文件和 6 个离线工具文件。使用解包源码在 WSL x86_64 关闭测试全新构建，暂存安装的节点与 ament 索引检查通过。内网 ARM64 交叉构建和实板 IPCS 收发待验证。
 - 2026-12-31，核对 `c939bf0..0e1cbb7`，`orin_ws/` 和 `controller_ws/` 均无差异。`src/ipcs_new/` 未纳入父仓库。Windows 和 WSL 均通过离线检查和 7 项 Orin 边界测试。本轮未重跑双端闭环或实板测试。下一步与 BSP、CM7 端确认 IPCS 通道及报文映射。

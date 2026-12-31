@@ -46,7 +46,7 @@ bash init.sh loop
 | IPCS 驱动参考（本地可选） | `src/ipcs_new/`，入口见[文件地图](../AGENTS.md#文件地图)。现有源码包和离线安装包不含此目录 |
 | 主控板入口 | [main.cpp](../controller_ws/recipes-ros-controller/src/controller_gateway/main.cpp) 调用北向 [run.cpp](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/run.cpp)，初始化 ROS 2 并运行节点 |
 | 北向通信 | [northbound_transport/src/](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/) 下的 `controller_gateway.cpp` 负责 ROS 2 收发，`frame_codec.cpp` 负责帧分类和模拟编码 |
-| 南向通信 | [southbound_transport/](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 预留给 CM7 驱动，当前不编译。见[南北向分层](CONTROLLER_DESIGN.md#gateway-layout) |
+| 南向通信 | [southbound_transport/](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 提供独立 IPCS 通道测试，ROS 2 模拟节点单独构建。见[南北向分层](CONTROLLER_DESIGN.md#gateway-layout) |
 | 开发约束 | `docs/REQUIREMENTS.md`、`AGENTS.md`、`docs/ORIN_DESIGN.md` 第 2、3 节 |
 | 设计与样例 | `docs/CONTROLLER_DESIGN.md` 第 3、4 节，`docs/verification.md` 中的对照方法 |
 | 使用与状态 | `docs/USER_GUIDE.md`、`docs/INDEX.md`、`docs/references.md`、`progress.md`、`features.json` |
@@ -58,6 +58,7 @@ _car_wsl_development/
 ├── orin_ws/        src/    build/    install/    log/
 ├── controller_ws/  recipes-ros-controller/src/    build/    install/    log/
 ├── src/ipcs_new/   可选的本地 IPCS 驱动参考
+├── src/ipcs_new_stub/  独立通道测试使用的 WSL 替身
 ├── log/            双端闭环记录
 ├── .wsl/           本机依赖与迁移前的构建记录
 ├── docs/           使用、设计与验收说明
@@ -68,6 +69,18 @@ _car_wsl_development/
 如果旧终端仍停在迁移前的路径，先执行 `cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development`。如果终端已经加载了旧版安装，另开干净的 Ubuntu 终端再运行。本机旧控制端构建产物保留在 `.wsl/previous-board/`，更早的记录在 `.wsl/previous-src/`。两处仅供排查，请勿加载里面的安装脚本。
 
 ## 构建与安装
+
+### 单独验证 IPCS 通道
+
+在仓库根目录使用 WSL 的 GCC、G++、Make 和 Python 3 运行 `python3 tools/test_ipcs_stub.py -v`。脚本从源码编译最小 Stub、C 配置和 C++11 测试程序，覆盖两组实例的 9 个通道。看到 `[stub]` 表示使用本地替身。
+
+```bash
+cd controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/stub_test
+make
+IPCS_STUB_LOOPBACK=1 ./build/stub_test --instance 0 --channel 1 --hex "00 FF 80 0A" --wait-ms 0
+```
+
+核对 RX 和 TX 的字节以及退出日志 `ipcsShmFree`。板端在 Yocto 的 `local.conf` 设置 `IPCS_SRC:pn-ipcs-stub-test` 指向实际驱动源码根目录，运行 `bitbake ipcs-stub-test`。安装独立软件包后在板上运行 `ipcs-stub-test --instance 0 --channel 1 --wait-ms 3000` 监听。详见[通道参数、模块路径和退出说明](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)。现有 ROS 2 模拟部署步骤保持一致。
 
 ### 1. 进入 WSL 并检查源码
 
@@ -302,6 +315,7 @@ meta-test/
 ├── conf/layer.conf
 └── recipes-ros-controller/
     ├── README.md
+    ├── ipcs-stub-test/ipcs-stub-test_0.1.0.bb
     ├── controller_gateway/
     │   ├── controller-gateway_0.1.0.bb
     │   └── files/offline/    打包工具、管理脚本及板端 README
@@ -315,7 +329,10 @@ meta-test/
         │   ├── src/
         │   └── test/
         └── southbound_transport/
-            └── README.md
+            ├── README.md
+            └── ipcs/
+                ├── config/output/
+                └── stub_test/
 ```
 
 [配方](../controller_ws/recipes-ros-controller/controller_gateway/controller-gateway_0.1.0.bb) 从 `${THISDIR}/../src` 找到 ROS 源码，从 `files/offline/` 取打包文件。清理旧版专用的 `controller_ws/` 匹配项并避免两份配方同时生效。若 `layer.conf` 已匹配 `${LAYERDIR}/recipes-*/*/*.bb` 则无需改动。仅在未覆盖时追加以下配置。
@@ -451,7 +468,8 @@ export R680A_FRAME_RX=/wheeltec/frame_rx
 
 ## 更新记录
 
-- 2026-12-31　[配置参考目录](../refs/config/output/)收录原始头文件、C 源文件和 9 张截图，供查阅与比对。无需重新构建或部署。
+- 2026-12-31　增加独立的 IPCS 通道测试及 Yocto 配方，配置位于 `southbound_transport/ipcs/config/output/`。运行 ROS 2 模拟闭环时无需安装此测试程序。
+- 2026-12-31　[配置参考目录](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/config/output/)收录原始头文件、C 源文件和 9 张截图，供查阅与比对。无需重新构建或部署。
 - 2026-12-31　新增[串口业务帧协议](../refs/up-down-frames.md)。核对报文时，按上行（北向）查反馈帧，按下行（南向）查指令帧。本次仅更新参考资料和文档，无需重新构建或部署。
 - 2026-12-31　主控板按南北向分目录。原 `src/main.cpp` 的 ROS 2 生命周期移入 `northbound_transport/src/run.cpp`。沿用原包名、安装路径、运行命令和话题。更新内网源码时按[主控板 Yocto 部署步骤](#主控板用-yocto-scarthgap-交叉构建)完整导入，再用原配方构建。
 - 2026-12-31　已补充 IPCS 文件地图、接入计划和本机编译限制（`2c0fb66`、`0e1cbb7`）。两个 ROS 2 工程与 `c939bf0` 一致，无需重新构建或部署。启动时看到 `Simulation only` 表示仍在使用模拟反馈。

@@ -48,7 +48,12 @@
     {
       "id": "controller_print_and_feedback",
       "status": "wsl_verified",
-      "evidence": "controller_ws/recipes-ros-controller/src/controller_gateway 独立包。北向 northbound_transport 的 6 个 GoogleTest、默认话题模拟闭环和断流回放通过，southbound_transport 预留给 CM7 驱动。"
+      "evidence": "controller_ws/recipes-ros-controller/src/controller_gateway 独立包。北向 northbound_transport 的 6 个 GoogleTest、默认话题模拟闭环和断流回放通过，南向独立测试与 ROS 2 模拟节点分开构建。"
+    },
+    {
+      "id": "ipcs_stub_test",
+      "status": "wsl_verified",
+      "evidence": "tools/test_ipcs_stub.py 使用两份 EB 配置验收 2 个实例的 9 个通道。板端 Yocto 构建和 UIO 收发待验证。"
     },
     {
       "id": "controller_ipcs",

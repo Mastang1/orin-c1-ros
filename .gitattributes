@@ -5,5 +5,5 @@
 *.pdf binary
 *.zip binary
 # Preserve original bytes and trailing spaces in these two reference files.
-/refs/config/output/include/ipcs_Ip_Cfg.h -text whitespace=-blank-at-eol
-/refs/config/output/src/ipcs_Ip_Cfg.c -text whitespace=-blank-at-eol
+/controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/config/output/include/ipcs_Ip_Cfg.h -text whitespace=-blank-at-eol
+/controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/config/output/src/ipcs_Ip_Cfg.c -text whitespace=-blank-at-eol
