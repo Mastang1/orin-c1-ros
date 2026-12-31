@@ -46,7 +46,7 @@ bash init.sh loop
 | IPCS 驱动参考（本地可选） | `src/ipcs_new/`，入口见[文件地图](../AGENTS.md#文件地图)。现有源码包和离线安装包不含此目录 |
 | 主控板入口 | [main.cpp](../controller_ws/recipes-ros-controller/src/controller_gateway/main.cpp) 调用北向 [run.cpp](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/run.cpp)，初始化 ROS 2 并运行节点 |
 | 北向通信 | [northbound_transport/src/](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/) 下的 `controller_gateway.cpp` 负责 ROS 2 收发，`frame_codec.cpp` 负责帧分类和模拟编码 |
-| 南向通信 | [southbound_transport/](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 提供独立 IPCS 通道测试，ROS 2 模拟节点单独构建。见[南北向分层](CONTROLLER_DESIGN.md#gateway-layout) |
+| 南向通信 | [southbound_transport/](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 提供 C++11 IPCS 传输库和独立通道测试，ROS 2 模拟节点单独构建。见[南北向分层](CONTROLLER_DESIGN.md#gateway-layout) |
 | 开发约束 | `docs/REQUIREMENTS.md`、`AGENTS.md`、`docs/ORIN_DESIGN.md` 第 2、3 节 |
 | 设计与样例 | `docs/CONTROLLER_DESIGN.md` 第 3、4 节，`docs/verification.md` 中的对照方法 |
 | 使用与状态 | `docs/USER_GUIDE.md`、`docs/INDEX.md`、`docs/references.md`、`progress.md`、`features.json` |
@@ -69,6 +69,10 @@ _car_wsl_development/
 如果旧终端仍停在迁移前的路径，先执行 `cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development`。如果终端已经加载了旧版安装，另开干净的 Ubuntu 终端再运行。本机旧控制端构建产物保留在 `.wsl/previous-board/`，更早的记录在 `.wsl/previous-src/`。两处仅供排查，请勿加载里面的安装脚本。
 
 ## 构建与安装
+
+### P2 南向传输库
+
+接口和实现位于 `src/controller_gateway/southbound_transport/`（相对 `recipes-ros-controller/`）。六类指令与三类反馈共用宏 `INSTANCE=1`、`CHANNEL=1` 指定的托管通道。完整仓库运行 `bash init.sh loop` 会同时执行南向替身测试。按[南向构建说明](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)单独验证、切换宏值或在 BSP 环境构建可选的 `controller-gateway-ipcs` 包。内网导入时一并保留 `ipcs-uio.inc`。移除 `PACKAGECONFIG` 中的 `ipcs` 并重建可回到默认配置。现有模拟节点和离线包沿用原启动、验收与回退步骤。
 
 ### 单独验证 IPCS 通道
 
@@ -470,6 +474,7 @@ export R680A_FRAME_RX=/wheeltec/frame_rx
 
 ## 更新记录
 
+- 2026-12-31　新增 P2 南向 C++11 库、托管通道替身测试和可选 Yocto 构建。模拟节点不加载该库，实板通道收发仍需单独联调。
 - 2026-12-31　IPCS Stub Test 已通过用户审核。[P1 接口设计](CONTROLLER_DESIGN.md#southbound-p1)采用 C++11 纯虚接口与独立实现类，停止时由实现类释放资源。沿用第 4 步运行模拟节点，IPCS 通道测试仍单独启动，无需重新构建或部署。
 - 2026-12-31　增加独立的 IPCS 通道测试及 Yocto 配方，配置位于 `southbound_transport/ipcs/config/output/`。运行 ROS 2 模拟闭环时无需安装此测试程序。
 - 2026-12-31　[配置参考目录](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/config/output/)收录原始头文件、C 源文件和 9 张截图，供查阅与比对。无需重新构建或部署。

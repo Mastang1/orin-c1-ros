@@ -2,12 +2,12 @@
 
 ## 接手先读
 
-**当前进度**　2026-12-31，用户已明确审核通过独立的 [IPCS Stub Test](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)。[P1 南向抽象接口](docs/CONTROLLER_DESIGN.md#southbound-p1)已交付，待用户审核。WSL 已完成替身验收与接口声明检查。Yocto ARM64 构建、板端 UIO 与 CM7 联调仍待验证。
+**当前进度**　2026-12-31，用户已明确审核通过独立的 [IPCS Stub Test](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)。[P1 南向抽象接口](docs/CONTROLLER_DESIGN.md#southbound-p1)已获用户审核通过。[P2 代码与测试](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)已交付，待审核。六类指令与三类反馈共用 `INSTANCE`、`CHANNEL` 指定的通道，默认均为 1。WSL 已完成替身验收与模拟闭环。Yocto ARM64 构建、板端 UIO 与 CM7 联调仍待验证。
 
 | 阶段 | 本次允许交付的内容 | 状态 | 用户审核记录 |
 |---|---|---|---|
-| [P1](#p1) | [南向抽象接口与完整函数签名设计](docs/CONTROLLER_DESIGN.md#southbound-p1) | 待审核 | — |
-| [P2](#p2) | 按已批准的接口开发 IPCS 实现 | 等待 P1 审核 | — |
+| [P1](#p1) | [南向抽象接口与完整函数签名设计](docs/CONTROLLER_DESIGN.md#southbound-p1) | 已通过 | 2026-12-31 用户审核通过 C++11 五接口方案 |
+| [P2](#p2) | 按已批准的接口开发 IPCS 实现 | 待审核 | — |
 | [P3](#p3) | 北向收帧、分发与南向双向传输的集成设计 | 等待 P2 审核 | — |
 
 **每次只处理一个阶段。** 完成后将该行改为“待审核”，更新本页当前进度和 [progress.md](progress.md)，列出交付路径、验证结果、未决问题和下一步。按 [AGENTS.md](AGENTS.md) 同步手册、检查、提交并核对推送，随后结束本轮，等待用户审核。P3 也必须停止。
@@ -41,7 +41,7 @@
 
 ## P1 · 设计可替换的南向接口
 
-**2026-12-31 修订送审**　[主控板详细设计第 7 节](docs/CONTROLLER_DESIGN.md#southbound-p1)给出 C++11 纯虚接口 `ISouthboundTransport` 与实现类声明。五个操作中，`stop` 负责停止并释放资源。声明与样本核对见[进度](progress.md#p1-review)。待用户审核后再进入 P2。
+**2026-12-31 审核通过**　[主控板详细设计第 7 节](docs/CONTROLLER_DESIGN.md#southbound-p1)给出 C++11 纯虚接口 `ISouthboundTransport` 与实现类声明。五个操作中，`stop` 负责停止并释放资源。声明与样本核对见[进度](progress.md#p1-review)。用户已同意进入 P2。
 
 1. 从六类指令、三类反馈及双向时序提取共同需求。明确帧边界、方向、逻辑路由、有效长度和缓冲区所有权。
 2. 采用接口与实现分离的设计。给出 C++11 纯虚接口与实现类的完整函数签名，覆盖初始化、就绪、发送、接收、停止及资源释放。说明返回值、错误类型、回调线程、阻塞与超时、队列满、断流和退出时的行为。
@@ -53,7 +53,7 @@
 
 ## P2 · 开发 IPCS 实现
 
-前置条件为 P1 已获用户通过。以审批版本的接口为准，若需变更接口，先提交差异给用户确认。
+**2026-12-31 送审**　用户确认全部业务共用一个通道，`INSTANCE=1`、`CHANNEL=1` 为默认值。[C++11 实现](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/src/ipcs_transport.cpp)沿用 P1 五个操作。[替身测试](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/test/test_ipcs_transport.cpp)、[构建说明](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)及[验收记录](progress.md#p2-review)已提交。按一个托管缓冲区承载一帧处理，待 CM7 确认。P2 审核通过前停在本阶段。
 
 1. 向 BSP 和 CM7 端核对 UIO/CDEV、实例、通道、缓冲区模式、内存布局、通知方式、路由和依赖来源。记录未确认项，禁止套用示例板的地址、中断或通道。
 2. 在 `southbound_transport/ipcs/` 内实现生命周期、原始帧收发、缓冲区归还、故障报告与安全退出。驱动细节封装在实现内，保持北向现有回调与模拟路径不变。

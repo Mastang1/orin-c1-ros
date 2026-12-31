@@ -35,7 +35,7 @@
 | 通信侧 | 对端与职责 | 当前状态 |
 |---|---|---|
 | 北向 `northbound_transport/` | 面向 Orin NX，通过 ROS 2 订阅指令、发布反馈。维护消息布局、话题、QoS 和执行器生命周期 | 已实现，包含现有帧校验和模拟反馈 |
-| 南向 `southbound_transport/` | 面向 CM7，按链路管理初始化、缓冲区、双向收发和释放。IPCS 适配放在 `ipcs/` 子目录 | 独立的 C++11 `ipcs/stub_test` 验证用户态接口，ROS 节点尚未启用驱动 |
+| 南向 `southbound_transport/` | 面向 CM7，按链路管理初始化、缓冲区、双向收发和释放。IPCS 适配放在 `ipcs/` 子目录 | C++11 传输库和独立通道测试已分开构建，ROS 节点尚未接入 |
 
 当前模拟路径由两个回调共享 `velocity_`。北向收到有效速度帧后更新该值，定时器默认每 20 ms 读取一次并发布反馈。其他指令只记录日志，收帧不会额外触发回包。南向接入后，实板的上行数据改由 CM7 提供，详见[第 6 节](#ipcs-plan)。
 
@@ -58,7 +58,15 @@ controller_gateway/
 │       ├── test_controller_gateway.cpp
 │       └── test_frame_codec.cpp
 └── southbound_transport/
-    └── README.md
+    ├── README.md
+    ├── include/controller_gateway/southbound_transport.hpp
+    └── ipcs/
+        ├── CMakeLists.txt
+        ├── include/controller_gateway/ipcs_transport.hpp
+        ├── src/
+        ├── test/
+        ├── config/
+        └── stub_test/
 ```
 
 包根只保留一个 C++ 入口 `main.cpp`，调用 `controller::northbound::run(argc, argv)` 并返回退出码。`package.xml` 和 `CMakeLists.txt` 保留在包根供 colcon 与 BitBake 共用。整个目录只注册一个 ament 包，南北向模块不另建 ROS 包或节点。
@@ -72,7 +80,7 @@ controller_gateway/
 
 ### 2.2 构建与话题
 
-包根查找 `ament_cmake`、`rclcpp`、`rcl_interfaces` 和 `std_msgs`，使链接可执行程序时能解析依赖目标。`add_subdirectory(northbound_transport)` 构建 C++17 静态库 `frame_codec` 和 `northbound_transport`，测试仅在 `BUILD_TESTING` 开启时注册。包根构建脚本只安装节点 `lib/controller_gateway/controller_gateway_node` 及 ament 包元数据。当前构建不编译南向目录，不引用本机 `src/ipcs_new/`。
+包根查找 `ament_cmake`、`rclcpp`、`rcl_interfaces` 和 `std_msgs`，使链接可执行程序时能解析依赖目标。`add_subdirectory(northbound_transport)` 构建 C++17 静态库 `frame_codec` 和 `northbound_transport`，测试仅在 `BUILD_TESTING` 开启时注册。包根构建脚本只安装节点 `lib/controller_gateway/controller_gateway_node` 及 ament 包元数据。默认构建可运行独立的南向替身测试。实板传输库由 `CONTROLLER_BUILD_IPCS` 单独启用，参见[南向构建说明](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)。
 
 安装包只需要本端工程及已声明依赖。不编译车辆驱动、`serial`、`stepper_arm` 或自定义消息包。开发时控制端限定 `--base-paths recipes-ros-controller/src`，Orin 限定 `--base-paths src`，交付时两块板各自只含本端源码，直接执行 `colcon build`。
 
@@ -222,7 +230,7 @@ ros2 topic hz /controller/out/feedback_frame
 
 <a id="ipcs-plan"></a>
 
-## 6. IPCS 接入计划（尚未实现）
+## 6. IPCS 传输库与板级约束
 
 对应[需求 IPCS-01](REQUIREMENTS.md#ipcs-01)。现有第 1 至 5 节描述模拟基线。改造范围限于主控板，保留 Orin 上层逻辑、ROS 帧格式和收发时机。
 
@@ -231,9 +239,9 @@ ros2 topic hz /controller/out/feedback_frame
 上行  Orin ← 北向 ROS 2 发布 ← 帧边界与校验 ← 南向 IPCS 接收 ← CM7
 ```
 
-### 6.1 IPCS 实现前核对板级接口
+### 6.1 板级接口核对
 
-本地 `src/ipcs_new/` 含 Linux IPCF 驱动与回显示例。尚未找到本车的 IPCS 报文路由表。实施前用板端 BSP 与 CM7 的实际配置完成以下对照。
+用户已确认所有帧共用 `INSTANCE`、`CHANNEL` 指定的通道，默认均为 1。[P2 实现](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/src/ipcs_transport.cpp)使用 EB 托管通道和中断回调。交付实板前仍须对照 BSP、CM7 实际配置。
 
 - 确认 SoC、UIO 或 CDEV、内核模块、用户态库和头文件来源，以及内网 Yocto 如何提供构建依赖。WSL 路径不能写入配方。
 - 按六类下行指令和三类上行反馈记录实例、通道、方向、managed 或 unmanaged、缓冲区容量、帧边界和通知方式。核对共享内存布局、中断 ID 与对端核。若有传输封装，明确其与原始帧的边界。
@@ -245,7 +253,7 @@ ros2 topic hz /controller/out/feedback_frame
 
 | 适用阶段 | 设计或实现入口 | 检查要点 |
 |---|---|---|
-| P2 适配与隔离 | 在 `southbound_transport/ipcs/` 封装 IPCS 生命周期，调整本包 CMake、依赖和 Yocto 配方。届时将 `tools/check.py` 的 IPC 依赖检查限定到获准的控制端适配范围 | 实板初始化后检查对端就绪，失败可诊断，无静默模拟回退。WSL 无驱动也能构建测试，Orin 不增加 IPCS 依赖 |
+| P2 适配与隔离 | 在 `southbound_transport/ipcs/` 封装 IPCS 生命周期，调整本包 CMake、依赖和 Yocto 配方。`tools/check.py` 仅对指定适配源文件及测试放行驱动头文件 | 实板初始化后检查对端就绪，失败可诊断，无静默模拟回退。WSL 无驱动也能构建测试，Orin 不增加 IPCS 依赖 |
 | P3 下行分发设计 | `northbound_transport/src/controller_gateway.cpp` 的 `on_command` 和 `northbound_transport/src/frame_codec.cpp` 的 `classify_command` | 保留原始数据与校验，按确认的路由发送。异常布局、长度、帧尾或 BCC 失败时拒绝分发。资源耗尽或发送失败能区分记录，不阻塞等待对端回显 |
 | P3 真实上行设计 | 从 IPCS 接收回调接管 `feedback_->publish` 的数据来源，隔离构造函数中的 `create_wall_timer` 和 `on_feedback_timer` | 按长度与报文边界校验后发布。实板不调用 `encode_feedback(velocity_)`，不产生固定 50 Hz 假反馈。轮询如有需要只驱动接收 |
 | P2 驱动及 P3 集成设计 | `ControllerGateway::stop`、接收线程与在途回调 | 先停止新工作，等待回调退出并按所有权回收资源，再释放实例和 ROS 端点。覆盖未就绪、队列满、断流、恢复和正常退出 |
@@ -264,7 +272,7 @@ ros2 topic hz /controller/out/feedback_frame
 
 ## 7. P1 南向通信抽象接口（C++11）
 
-上层通过 `ISouthboundTransport&` 调用五个操作。创建对象的一方负责选择并持有 `IpcsTransport` 或 `SimulatedTransport`。两个实现类都公开继承同一个纯虚接口，各自管理配置、通道和缓冲区。
+上层通过 `ISouthboundTransport&` 调用五个操作。创建对象的一方负责选择并持有 `IpcsTransport` 或 `SimulatedTransport`。P2 交付 `IpcsTransport`，测试通过 C 驱动替身注入收发事件。独立模拟类为可替换性设计。
 
 ### 7.1 公共接口
 

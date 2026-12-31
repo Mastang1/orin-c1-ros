@@ -128,7 +128,11 @@ def check_packages():
     names = {}
     layer = ROOT / "controller_ws/recipes-ros-controller"
     controller = layer / "src"
-    standalone = controller / "controller_gateway/southbound_transport/ipcs/stub_test"
+    ipcs = controller / "controller_gateway/southbound_transport/ipcs"
+    driver_users = {
+        ipcs / "stub_test/main.cpp", ipcs / "stub_test/compat/ipc-types.h",
+        ipcs / "src/ipcs_transport.cpp", ipcs / "test/test_ipcs_transport.cpp",
+    }
     require_plain(layer)
     require(not (layer.parent / "src").exists(), "旧 controller_ws/src 与配方源码不能共存")
     for local in (ROOT / "log", ROOT / ".wsl", ROOT / ".wsl/deps"):
@@ -157,7 +161,7 @@ def check_packages():
             ".cpp", ".cc", ".h", ".hpp", ".py", ".cmake",
         ):
             body = path.read_text(encoding="utf-8-sig", errors="replace")
-            if path not in (standalone / "main.cpp", standalone / "compat/ipc-types.h"):
+            if path not in driver_users:
                 require(not IPC_DEPENDENCY.search(body), f"检测到 IPC-SHM 依赖 {path}")
     require(ORIGINAL_PACKAGES <= names.keys(), f"缺失包 {ORIGINAL_PACKAGES - names.keys()}")
     require(names.get("controller_gateway") == controller / "controller_gateway/package.xml",

@@ -19,6 +19,40 @@ ROS_BUILD_DEPENDS = "rclcpp rcl-interfaces std-msgs"
 DEPENDS += "ament-cmake-native ${ROS_BUILD_DEPENDS}"
 RDEPENDS:${PN} += "${ROS_BUILD_DEPENDS}"
 
+# The gateway executable stays simulation-only. The optional adapter is a
+# separate package and can be built without deploying it with the ROS node.
+require ${THISDIR}/../ipcs-uio.inc
+IPCS_INSTANCE ?= "1"
+IPCS_CHANNEL ?= "1"
+PACKAGECONFIG[ipcs] = "-DCONTROLLER_BUILD_IPCS=ON -DINSTANCE=${IPCS_INSTANCE} -DCHANNEL=${IPCS_CHANNEL} -DIPCS_INCLUDE_DIR=${WORKDIR}/uio-src/ipcs_cores/mpu -DIPCS_UIO_LIBRARY=${WORKDIR}/uio-src/mpu/os_uio/libipc-shm.a,-DCONTROLLER_BUILD_IPCS=OFF,ipc-shm"
+PACKAGE_ARCH = "${@bb.utils.contains('PACKAGECONFIG', 'ipcs', d.getVar('MACHINE_ARCH'), d.getVar('TUNE_PKGARCH'), d)}"
+PACKAGES =+ "${PN}-ipcs"
+FILES:${PN}-ipcs = "${ros_prefix}/lib/libcontroller_ipcs.so.*"
+FILES:${PN}-dev += "${ros_prefix}/lib/libcontroller_ipcs.so ${ros_prefix}/include/controller_gateway"
+RDEPENDS:${PN}-ipcs += "ipc-shm"
+
+# Account for changes to the external BSP inputs, including headers.
+def ipcs_inputs(d):
+    if 'ipcs' not in (d.getVar('PACKAGECONFIG') or '').split():
+        return ''
+    root = d.getVar('IPCS_SRC')
+    if not root:
+        bb.fatal("Set IPCS_SRC:pn-controller-gateway to the C1 UIO source tree")
+    return ' '.join(root + '/' + name + ':True' for name in (
+        'ipcs_cores/mpu', 'mpu/os_uio', 'mpu/hw/ipc-hw.h', 'mpu/os_kernel/ipc-uio.h'))
+
+do_configure[file-checksums] += "${@ipcs_inputs(d)}"
+do_configure[cleandirs] += "${WORKDIR}/uio-src"
+do_configure:prepend() {
+    if [ "${@bb.utils.contains('PACKAGECONFIG', 'ipcs', '1', '0', d)}" = 1 ]; then
+        stage_ipcs_uio
+        oe_runmake -C "${WORKDIR}/uio-src/mpu/os_uio" libipc-shm.a \
+            CC="${CC}" AR="${AR}" CROSS_COMPILE="${TARGET_PREFIX}" \
+            PLATFORM_FLAVOR=c1 IPCF_OS=uio IPC_UIO_MODULE_DIR="$module_dir" \
+            EXTRA_CFLAGS="-fPIC -Wno-format-security"
+    fi
+}
+
 # ros2 run needs both the ament package marker and the executable.
 do_install:append() {
     test -f "${D}${ros_datadir}/ament_index/resource_index/packages/${ROS_BPN}" || \
