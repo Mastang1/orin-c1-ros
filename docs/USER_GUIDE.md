@@ -331,6 +331,7 @@ meta-test/
 ├── conf/layer.conf
 └── recipes-ros-controller/
     ├── README.md
+    ├── ipcs-uio.inc
     ├── ipcs-stub-test/ipcs-stub-test_0.1.0.bb
     ├── controller_gateway/
     │   ├── controller-gateway_0.1.0.bb
@@ -485,6 +486,8 @@ export R680A_FRAME_RX=/wheeltec/frame_rx
 ```
 
 ## 更新记录
+
+- 2026-12-31　精简 Scarthgap 网关配方，移除安装后的重复检查。保留 `ipcs-uio.inc` 和现有 `local.conf` 设置，仍用 `bitbake controller-gateway` 生成离线包和 `.sha256`。镜像集成、板端安装和回退命令不变。
 
 - 2026-12-31　北向、南向和 IPCS 的头文件均直接放在各自的 `include/`。外部调用方改用 `#include <southbound_transport.hpp>` 和 `#include <ipcs_transport.hpp>`，包含路径指向安装前缀下的 `include/`。重新构建控制端和调用方，节点启动、验收和卸载命令不变。
 

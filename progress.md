@@ -19,6 +19,14 @@
 - [x] 2026-12-31 已登记三个阶段。登记时仅有北向模拟闭环，尚未执行 P1。先设计可替换的接口和签名，审核后再开发 IPCS 实现，最后单独设计北向收发与南向分发。
 - [x] 2026-12-31 已将[串口业务帧协议](refs/up-down-frames.md)原样复制到 `refs/`，源文件与副本的 SHA-256 一致。[南向通信计划](plan.md#顶层南北向通信的业务帧)已明确上行反馈为北向、下行指令为南向。
 
+<a id="p3-recipe"></a>
+
+### 2026-12-31 · P3 精简 Scarthgap 配方
+
+- [网关配方](controller_ws/recipes-ros-controller/controller_gateway/controller-gateway_0.1.0.bb) 从 73 行减至 46 行。删除重复的安装检查和 Python 校验函数。由 meta-ros 处理 ROS 包名和开发头文件，`PACKAGECONFIG[ipcs]` 声明主包的构建及运行依赖。保留外部 BSP 输入变更追踪。
+- WSL 用 BitBake 2.8.1 和本地 Scarthgap 类解析并取源。对比修改前后的模拟、IPCS `1/1` 和覆盖为 `0/3` 三种配置，依赖、CMake 参数、包架构及 BSP 输入一致。使用 x86_64 原生工具链构建模拟版和 IPCS 替身版，执行展开后的安装和部署任务。核对共享库及头文件布局，两份离线包均通过 SHA-256 校验、安装和卸载，`ros2 pkg executables` 均能列出节点程序。`tools/test_offline.py` 4 项通过。
+- 构建日志在 `controller_ws/build/p3-recipe-4b2azvor/{sim,stub}/build.log`，有 WSL 时钟偏差警告。未构建嵌入式驱动，内网 Scarthgap ARM64 完整构建和实板联调待验证。P3 待审核。
+
 <a id="p3-headers"></a>
 
 ### 2026-12-31 · P3 头文件目录调整
