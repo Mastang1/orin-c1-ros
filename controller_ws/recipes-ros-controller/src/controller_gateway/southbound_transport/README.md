@@ -38,8 +38,12 @@ IPCS_STUB_LOOPBACK=1 ./build/stub_test --instance 0 --channel 1 --hex "00 FF 80 
 IPCS_SRC:pn-ipcs-stub-test = "/path/to/ipcs_new"
 ```
 
-执行 `bitbake ipcs-stub-test`，将生成的独立包安装到匹配的 C1 镜像。应用 Makefile 用同一变量 `IPCS_SRC` 选择头文件和 UIO 源码，调用所选目录下的 Makefile 构建 `libipc-shm.a`。配方在任务私有的源码副本中编译静态库，工具链由 Yocto 传入。优先使用驱动自带的 `ipc-types.h`。对于仅有 `ipc-shm.h` 的 Linux 目录，[兼容头](ipcs/stub_test/compat/ipc-types.h)提供 C1 0.9.0 配置需要的类型和版本声明。
+执行 `bitbake ipcs-stub-test`。[配方](../../../ipcs-stub-test/ipcs-stub-test_0.1.0.bb)通过 `DEPENDS` 和 `RDEPENDS:${PN}` 声明对 `ipc-shm` 的构建和运行依赖。`ipc-shm` 独立构建并提供内核模块。测试工程只复制 UIO 用户态库所需的源码、头文件和 `mpu/os_uio/Makefile` 到任务私有目录，指定 `libipc-shm.a` 目标，静态链接 C++11 demo。测试包只安装 `${bindir}/ipcs-stub-test`。
 
-[配方](../../../ipcs-stub-test/ipcs-stub-test_0.1.0.bb)从目标 `kernel.release` 推导 `${base_libdir}/modules/<kernel.release>/updates`，也可设置 `IPCS_DRIVER_DIR:pn-ipcs-stub-test` 指定板端目录。BSP 需在该目录提供匹配的 `ipc-shm-uio.ko`。本版 UIO 库在初始化时自行加载模块并打开设备，退出时卸载。板端需具备模块和设备访问权限，并确保两侧的共享内存、通道、缓冲池和中断配置一致。
+优先使用驱动自带的 `ipc-types.h`。对于仅有 `ipc-shm.h` 的 Linux 目录，[兼容头](ipcs/stub_test/compat/ipc-types.h)提供 C1 0.9.0 配置需要的类型和版本声明。
+
+把测试包及其依赖装入匹配的 C1 镜像。UIO 库需要在编译时写入板端模块目录。配方默认在 `${RECIPE_SYSROOT}${nonarch_base_libdir}/modules/` 下查找唯一的 `ipc-shm-uio.ko`，去掉构建机的 sysroot 前缀。若 BSP 未将模块导出到 sysroot，或存在多个版本，在 `local.conf` 中设置 `IPCS_DRIVER_DIR:pn-ipcs-stub-test` 为板端存放该文件的绝对目录。确认板端有同版本、未压缩的 `ipc-shm-uio.ko`。
+
+本版 UIO 库在初始化时自行加载模块并打开设备，退出时卸载。板端需具备模块和设备访问权限，并确保两侧的共享内存、通道、缓冲池和中断配置一致。
 
 先启动对应的 CM7 固件，在隔离的板端运行 `ipcs-stub-test --instance 0 --channel 1 --wait-ms 5000`，由对端发送约定的数据核对 RX。反向验证时添加 `--hex` 和已约定的十六进制串，核对 CM7 接收记录。若初始化中途失败，先核对内核模块状态和 BSP 日志，再决定如何恢复。完成后停止程序即可，回退时卸载独立包 `ipcs-stub-test`。

@@ -8,6 +8,7 @@ BUILD := build
 CONFIG := ../config/output
 CORE := $(abspath $(IPCS_SRC))/ipcs_cores/mpu
 UIO := $(abspath $(IPCS_SRC))/mpu/os_uio
+UIO_LIB := $(UIO)/libipc-shm.a
 INCLUDES := -I$(CONFIG)/include -I$(CORE) -I$(UIO) -Icompat
 OBJECTS := $(BUILD)/main.o $(BUILD)/ipcs_Ip_Cfg.o
 
@@ -21,13 +22,13 @@ ifeq ($(origin AR),default)
 AR := $(CROSS_COMPILE)ar
 endif
 
-.PHONY: all clean driver FORCE
+.PHONY: all clean FORCE
 all: $(BUILD)/$(TARGET)
 
 # Rebuild the small test on every invocation: the selected headers, toolchain
 # and embedded module path may all change without touching the application.
-$(BUILD)/$(TARGET): $(OBJECTS) driver
-	$(CXX) $(LDFLAGS) -o $@ $(OBJECTS) $(UIO)/libipc-shm.a -pthread -lrt $(LDLIBS)
+$(BUILD)/$(TARGET): $(OBJECTS) $(UIO_LIB)
+	$(CXX) $(LDFLAGS) -o $@ $^ -pthread -lrt $(LDLIBS)
 
 $(BUILD):
 	mkdir -p $@
@@ -38,8 +39,8 @@ $(BUILD)/main.o: main.cpp $(CONFIG)/include/ipcs_Ip_Cfg.h FORCE | $(BUILD)
 $(BUILD)/ipcs_Ip_Cfg.o: $(CONFIG)/src/ipcs_Ip_Cfg.c $(CONFIG)/include/ipcs_Ip_Cfg.h FORCE | $(BUILD)
 	$(CC) $(CPPFLAGS) $(INCLUDES) $(CFLAGS) -std=c11 -Wall -Wextra -c $< -o $@
 
-driver:
-	$(MAKE) -B -C "$(UIO)" CC="$(CC)" AR="$(AR)" CROSS_COMPILE="$(CROSS_COMPILE)" \
+$(UIO_LIB): FORCE
+	$(MAKE) -B -C "$(UIO)" libipc-shm.a CC="$(CC)" AR="$(AR)" CROSS_COMPILE="$(CROSS_COMPILE)" \
 	    PLATFORM_FLAVOR="$(PLATFORM_FLAVOR)" IPCF_OS=uio \
 	    IPC_UIO_MODULE_DIR="$(IPCS_DRIVER_DIR)" EXTRA_CFLAGS="$(IPCS_EXTRA_CFLAGS)"
 

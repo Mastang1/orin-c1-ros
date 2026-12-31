@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import signal
 import subprocess
+import tempfile
 import unittest
 
 
@@ -35,6 +36,20 @@ class ChannelTest(unittest.TestCase):
             self.assertIn("[stub] ipcsShmInit instances=2", proc.stdout)
             self.assertTrue(proc.stdout.endswith("[stub] ipcsShmFree\n"))
         return proc.stdout
+
+    def test_only_uio_archive_requested(self):
+        # GNU make -n still runs recursive make. Reject default or module targets.
+        with tempfile.TemporaryDirectory(dir=BINARY.parent) as src:
+            uio = Path(src) / "mpu/os_uio"
+            uio.mkdir(parents=True)
+            (uio / "Makefile").write_text(
+                "ifneq ($(MAKECMDGOALS),libipc-shm.a)\n"
+                "$(error Expected only libipc-shm.a)\nendif\n"
+                "libipc-shm.a:\n\t@echo requested-archive\n", encoding="utf-8")
+            result = subprocess.run(["make", "-n", "-C", APP, f"IPCS_SRC={src}"],
+                                    env={"PATH": os.environ["PATH"]}, check=True,
+                                    stdout=subprocess.PIPE, text=True, timeout=10)
+            self.assertIn("requested-archive", result.stdout)
 
     def test_all_channels_and_callbacks(self):
         for instance, count in enumerate((5, 4)):

@@ -23,8 +23,9 @@
 
 2026-12-31，已将 `refs/config` 整体移至 [ipcs/config](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/config/)，11 个文件逐一与移位前 Git 对象核对，内容一致。[独立测试工程](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/stub_test/)共用两份 EB 配置和一份 Makefile。WSL 使用 [ipcs_new_stub](src/ipcs_new_stub/)，板端使用 [Yocto 配方](controller_ws/recipes-ros-controller/ipcs-stub-test/ipcs-stub-test_0.1.0.bb)从指定的真实驱动源码编译 UIO 库。操作见[通道测试说明](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)。
 
-- WSL Ubuntu 22.04 x86_64，GCC/G++ 11.4。清理后默认 Makefile 构建通过。`python3 tools/test_ipcs_stub.py -v` 的 5 组用例覆盖两个实例全部 9 个通道、托管缓冲区归还、非托管补零、输入边界、收发与 SIGTERM。另用临时链接替身核对初始化失败、就绪超时、发送失败、在途回调退出和归还失败。
-- 源码核对 9 个用户态函数签名。BitBake 2.8.1 离线解析并逐字节核对 5 个解包输入，记录构建参数验证默认内核模块路径、显式覆盖和缺少 kernel.release 时的失败。解包后以 WSL 替身编译并验证安装命令。
+- 2026-12-31，测试工程移除 `driver` 目标和对内核任务的直接依赖。Yocto 的 `ipc-shm` 独立提供内核模块。测试配方声明构建和运行依赖，只编译 `libipc-shm.a` 和 C++11 demo。
+- WSL Ubuntu 22.04 x86_64，GCC/G++ 11.4。清理后重建通过。`python3 tools/test_ipcs_stub.py -v` 的 6 组用例通过，覆盖静态库目标选择、两个实例全部 9 个通道、托管缓冲区归还、非托管补零、输入边界、收发与 SIGTERM。另用临时链接替身核对初始化失败、就绪超时、发送失败、在途回调退出和归还失败。
+- 源码核对 9 个用户态函数签名。BitBake 2.8.1 离线解析配方并逐字节核对 5 个解包输入。用临时替身验证从 sysroot 提取模块路径、显式覆盖路径、模块缺失或多版本时拒绝自动选择。安装结果仅含 demo，WSL 回环通过。
 - Windows 和 WSL 离线检查及 8 项 Orin 边界用例通过。WSL 域 87 运行 `bash init.sh loop`，主控板 8 项通过，正常下行 19 次、断流回放 4 次及退出尾帧通过，日志 `log/loop-7fojlfk_/`。离线安装包回归 4 项通过。
 - Yocto ARM64 真实交叉编译、内核模块加载和两侧硬件收发待在匹配的 BSP 与 CM7 上验证。后续阶段见[计划](plan.md)。
 

@@ -80,7 +80,9 @@ make
 IPCS_STUB_LOOPBACK=1 ./build/stub_test --instance 0 --channel 1 --hex "00 FF 80 0A" --wait-ms 0
 ```
 
-核对 RX 和 TX 的字节以及退出日志 `ipcsShmFree`。板端在 Yocto 的 `local.conf` 设置 `IPCS_SRC:pn-ipcs-stub-test` 指向实际驱动源码根目录，运行 `bitbake ipcs-stub-test`。安装独立软件包后在板上运行 `ipcs-stub-test --instance 0 --channel 1 --wait-ms 3000` 监听。详见[通道参数、模块路径和退出说明](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)。现有 ROS 2 模拟部署步骤保持一致。
+核对 RX 和 TX 的字节以及退出日志 `ipcsShmFree`。
+
+板端由 Yocto 的 `ipc-shm` 包独立提供 UIO 内核模块。确认 BSP 层提供该包，在 `local.conf` 设置 `IPCS_SRC:pn-ipcs-stub-test` 指向真实 IPCS 源码根目录，运行 `bitbake ipcs-stub-test`。测试配方依赖 `ipc-shm`，只编译 UIO 静态库和 demo。若构建时找不到唯一的 `ipc-shm-uio.ko`，用 `IPCS_DRIVER_DIR:pn-ipcs-stub-test` 指定板端模块目录。安装测试包及其依赖后在板上运行 `ipcs-stub-test --instance 0 --channel 1 --wait-ms 3000` 监听。详见[通道参数、模块路径和退出说明](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)。现有 ROS 2 模拟部署步骤保持一致。
 
 ### 1. 进入 WSL 并检查源码
 

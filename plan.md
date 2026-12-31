@@ -2,7 +2,7 @@
 
 ## 接手先读
 
-**当前进度**　2026-12-31，独立的 [IPCS Stub 编译与收发验证](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)已交付，待审核。WSL 已完成最小替身验收，Yocto ARM64 构建及板端 UIO 与 CM7 联调待验证。P1 至 P3 尚未启动。
+**当前进度**　2026-12-31，独立的 [IPCS Stub 编译与收发验证](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)已交付，待审核。WSL 已完成最小替身验收。测试工程只构建 UIO 用户态库和 demo，内核模块由 Yocto 的 `ipc-shm` 包独立提供。Yocto ARM64 构建及板端 UIO 与 CM7 联调待验证。P1 至 P3 尚未启动。
 
 | 阶段 | 本次允许交付的内容 | 状态 | 用户审核记录 |
 |---|---|---|---|
