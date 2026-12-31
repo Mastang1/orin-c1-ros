@@ -14,14 +14,22 @@
 
 [需求](docs/REQUIREMENTS.md#ipcs-01) · [板级约束与验收](docs/CONTROLLER_DESIGN.md#ipcs-plan) · [本地文件地图](AGENTS.md#文件地图)
 
-- [x] 按[南北向分层](docs/CONTROLLER_DESIGN.md#gateway-layout)整理控制端。北向负责 ROS 2 收发，南向提供 CM7 及隔离的模拟实现。包根仅 `main.cpp` 一个 C++ 入口。
+- [x] 按[南北向分层](docs/CONTROLLER_DESIGN.md#gateway-layout)整理控制端。北向负责 ROS 2 收发和协议处理，南向提供通用接口与 IPCS 实现，模拟端在北向测试目录。包根仅 `main.cpp` 一个 C++ 入口。
 - [x] 登记 `src/ipcs_new/` 独立源码目录，核对用户态驱动 API 与示例。真实驱动仅在匹配的 BSP 环境构建。
 - [x] 2026-12-31 已登记三个阶段。登记时仅有北向模拟闭环，尚未执行 P1。先设计可替换的接口和签名，审核后再开发 IPCS 实现，最后单独设计北向收发与南向分发。
 - [x] 2026-12-31 已将[串口业务帧协议](refs/up-down-frames.md)原样复制到 `refs/`，源文件与副本的 SHA-256 一致。[南向通信计划](plan.md#顶层南北向通信的业务帧)已明确上行反馈为北向、下行指令为南向。
 
 <a id="p3-review"></a>
 
-### 2026-12-31 · P3 双向透传送审
+### 2026-12-31 · P3 修订送审
+
+- 用户已确认用通用字节接口替换固定业务类型。保留 `open`、`wait_ready`、`stop`。南向[抽象接口](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/include/controller_gateway/southbound_transport.hpp)和 IPCS 实现仅收发原始消息。共享库升级为 `libcontroller_ipcs.so.2`，独立调用方需要重新编译链接。
+- [北向节点](controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/controller_gateway.cpp)负责接收线程、ROS 2 处理、协议校验、坏帧全报文和 `filter`。容量不足时扩容重取。模拟底盘移到 `northbound_transport/test/support/`。`main.cpp` 提供实现选择。详见[调用约定](docs/CONTROLLER_DESIGN.md#southbound-p1)和[时序图](docs/CONTROLLER_DESIGN.md#gateway-p3)。
+- WSL Ubuntu 22.04 x86_64、Humble。控制端 `colcon test-result` 汇总 26 项，0 错误、失败或跳过。域 96 运行 `bash init.sh loop`，域 97 运行默认话题及原厂虚拟串口对照，厂家 19 次写入、ROS 下行与南向提交共 209 字节逐字节相同。断流回放 4 次、退出尾帧及顺序通过。日志 `log/loop-fcz86kgl/`、`log/loop-4t3pkf9w/`。构建有 WSL 时钟偏差提示。
+- 域 99 用脚本化 C 替身通过 EB 回调注入 25 字节异常消息、三类有效反馈和错误 BCC。北向完整打印两条上行坏帧，ROS 仅收到 24、19、8 字节合法反馈，各缓冲区归还一次。另用独立 C++11 调用方链接暂存安装的共享库，发送 257 字节，1 字节容量重取 25 字节消息通过。
+- 通道 `0/1` 的 15 项南向测试用 ASan、UBSan 随机顺序重复 30 轮通过。WSL 独立 Stub 6 项、离线安装回归 4 项通过。Windows Orin 边界及暂存区检查见本次提交。未编译 `src/ipcs_new/`。ARM64、UIO 模块及 CM7 收发仍需在板端验证，驱动须保证长度不超实际池槽。普通断流恢复继续接收，失去就绪状态或发布异常导致接收线程退出后需重启。等待 P3 审核。
+
+### 2026-12-31 · P3 首次送审
 
 - 用户已审核通过 P2，明确将 P3 扩展到编码和模拟验证。[集成设计、时序与路由](docs/CONTROLLER_DESIGN.md#gateway-p3) · [北向网关](controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/controller_gateway.cpp) · [南向实现](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)。
 - 下行校验后由 `filter` 按帧头分流，当前仅 `default` 路由，所有合法指令原样传递。独立线程按 `receive` 的实际长度上行。删除北向正常帧打印、速度缓存、启动频率参数及周期反馈，坏帧向标准错误输出完整十六进制数据。编译时选择 IPCS 或模拟实现，WSL 闭环显式启用南向模拟底盘。

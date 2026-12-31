@@ -48,7 +48,7 @@
     {
       "id": "controller_bidirectional_gateway",
       "status": "wsl_verified",
-      "evidence": "northbound_transport 通过 ISouthboundTransport 透传，校验与 filter、六类下行、三类上行、断流恢复、坏帧完整日志、模拟闭环和退出尾帧通过。"
+      "evidence": "northbound_transport 独立处理协议并通过 ISouthboundTransport 的字节接口透传，校验与 filter、六类下行、三类上行、断流恢复、坏帧完整日志、模拟闭环和退出尾帧通过。"
     },
     {
       "id": "ipcs_stub_test",
@@ -58,7 +58,7 @@
     {
       "id": "controller_ipcs",
       "status": "stub_verified",
-      "evidence": "WSL 以本地替身验证 IPCS 适配器及 ROS 节点的提交、校验和释放。真实驱动、Yocto ARM64 和 CM7 待验证。阶段审核见 plan.md，集成设计见 docs/CONTROLLER_DESIGN.md 第 8 节。"
+      "evidence": "WSL 以本地替身验证 IPCS 通用消息收发、短缓冲重取、归还和北向校验。真实驱动、Yocto ARM64 和 CM7 待验证。阶段审核见 plan.md，集成设计见 docs/CONTROLLER_DESIGN.md 第 8 节。"
     },
     {
       "id": "local_loop",

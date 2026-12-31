@@ -56,8 +56,8 @@ bash init.sh loop
 |---|---|
 | Orin 串口替换与边界检查 | `orin_ws/src/turn_on_wheeltec_robot/src/{wheeltec_robot.cpp,ros_frame_port.cpp}`、`tools/check_orin.py` |
 | 控制端入口 | `controller_ws/recipes-ros-controller/src/controller_gateway/` 包根的 `main.cpp` 调用 `northbound_transport/src/run.cpp`。包根只保留这一个 C++ 源文件及构建所需的 `CMakeLists.txt`、`package.xml` |
-| 北向 ROS 2 | 包内 `northbound_transport/`。`src/controller_gateway.cpp` 负责 `on_command`、`filter`、`receive_feedback` 和 `stop`。北向头文件和测试见 `include/controller_gateway/` 和 `test/`，共享帧校验见南向 `include/controller_gateway/wire.hpp` |
-| 南向 CM7 | 包内 `southbound_transport/README.md`。独立 C++11 测试位于 `ipcs/stub_test/`，WSL 用 `python3 tools/test_ipcs_stub.py -v` 验收本地替身。ROS 节点按构建选项选择 IPCS 或模拟实现。见[南北向集成](docs/CONTROLLER_DESIGN.md#gateway-p3)。跨端回归用 `tools/verify_loop.py` |
+| 北向 ROS 2 | 包内 `northbound_transport/`。`src/controller_gateway.cpp` 负责 `on_command`、`filter`、`receive_feedback` 和 `stop`。北向头文件和测试见 `include/controller_gateway/` 和 `test/`，协议校验和坏帧输出见北向 `include/controller_gateway/{wire,frame_error}.hpp` |
+| 南向 CM7 | 包内 `southbound_transport/README.md`。独立 C++11 测试位于 `ipcs/stub_test/`，WSL 用 `python3 tools/test_ipcs_stub.py -v` 验收本地替身。包入口按构建选项向北向注入 IPCS 或独立测试实现。见[南北向集成](docs/CONTROLLER_DESIGN.md#gateway-p3)。跨端回归用 `tools/verify_loop.py` |
 | 内网构建和离线交付 | `controller_ws/recipes-ros-controller/controller_gateway/controller-gateway_0.1.0.bb` 与同目录 `files/offline/` |
 | IPCS 范围与审核 | [阶段状态与停止条件](plan.md) · [需求 IPCS-01](docs/REQUIREMENTS.md#ipcs-01) · [技术约束](docs/CONTROLLER_DESIGN.md#ipcs-plan) |
 
@@ -84,7 +84,7 @@ bash init.sh loop
 4. 只替换通信边界。原事件、周期和条件控制发送。每次原 `write` 都在同一调用内发布一条下行消息，禁止另设发送定时器、合并、补发或去重。保持业务话题、类型、单位、组帧、校验和解析流程。
 5. 每次原始写入的长度、每个字节和先后次序都属于兼容性要求。发现异常先记录并复现。
 6. 上行数据按序还原为字节流，原读取点逐字节消费。不得在订阅回调中另行解析或发布业务结果。模拟反馈周期只控制模拟数据源。
-7. 当前 WSL 模拟路径只用南向模拟实现，闭环时由模拟端定时反馈，不链接 IPC-SHM、不访问共享内存或 CM7。后续实板路径按 IPCS-01 实现分发与真实上行，禁止混入模拟回包。未经确认不得套用示例板配置。
+7. 当前 WSL 模拟路径只用测试目录中的模拟实现，闭环时由模拟端定时反馈，不链接 IPC-SHM、不访问共享内存或 CM7。后续实板路径按 IPCS-01 实现分发与真实上行，禁止混入模拟回包。未经确认不得套用示例板配置。
 8. 板间默认话题以控制器为参照。下行 `/controller/in/command_frame`，上行 `/controller/out/feedback_frame`。更改端点时在空闲本机域补跑手册中的 `python3 tools/verify_loop.py --default-topics`。本地测试仅使用模拟端。运行前确认测试域和设备隔离，避免启动原厂真车驱动。
 9. 修改前后运行检查，区分静态检查、编译、双节点实测和实车验证。证据不足时保留待验证状态。
 10. 修改功能时一起更新测试与进度。基线清单只随明确的厂家版本更新而更新。

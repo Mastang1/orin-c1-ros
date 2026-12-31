@@ -1,14 +1,14 @@
-#include "controller_gateway/simulated_transport.hpp"
+#include "simulated_transport.hpp"
 #include "controller_gateway/wire.hpp"
 
 #include <algorithm>
 #include <stdexcept>
 
 namespace controller {
-namespace southbound {
+namespace northbound {
 
 SimulatedTransport::SimulatedTransport(Mode mode, const char* trace_path)
-    : mode_(mode)
+    : mode_(mode), chassis_(24, 0)
 {
     if (trace_path) {
         trace_ = std::fopen(trace_path, "wbx");
@@ -16,12 +16,11 @@ SimulatedTransport::SimulatedTransport(Mode mode, const char* trace_path)
             throw std::runtime_error("Cannot create simulated TX trace");
         }
     }
-    chassis_.length = 24;
-    chassis_.bytes[0] = 0x7B;
-    chassis_.bytes[12] = 0x40;  // Static accelerometer Z.
-    chassis_.bytes[20] = 0x5D;  // 24000 mV, big endian.
-    chassis_.bytes[21] = 0xC0;
-    chassis_.bytes[23] = 0x7D;
+    chassis_[0] = 0x7B;
+    chassis_[12] = 0x40;  // Static accelerometer Z.
+    chassis_[20] = 0x5D;  // 24000 mV, big endian.
+    chassis_[21] = 0xC0;
+    chassis_[23] = 0x7D;
 }
 
 SimulatedTransport::~SimulatedTransport() noexcept
@@ -55,24 +54,27 @@ Status SimulatedTransport::wait_ready(Timeout timeout) noexcept
     return state_ == State::ready ? Status::ok : Status::invalid_state;
 }
 
-Status SimulatedTransport::send(CommandKind kind, const CommandFrame& frame) noexcept
+Status SimulatedTransport::send(const std::uint8_t* data, std::size_t length) noexcept
 {
+    if (!data || length == 0) {
+        return Status::invalid_argument;
+    }
     std::lock_guard<std::mutex> lock(mutex_);
     if (state_ != State::ready) {
         return Status::invalid_state;
     }
-    if (trace_ && std::fwrite(frame.data(), 1, frame.size(), trace_) != frame.size()) {
+    if (trace_ && std::fwrite(data, 1, length, trace_) != length) {
         return Status::io_error;
     }
-    if (mode_ == Mode::chassis && kind == CommandKind::velocity) {
-        std::copy_n(frame.begin() + 3, 6, chassis_.bytes.begin() + 2);
+    if (mode_ == Mode::chassis && wire::classify_command(data, length) == wire::CommandKind::velocity) {
+        std::copy_n(data + 3, 6, chassis_.begin() + 2);
     }
     if (mode_ == Mode::manual) {
         if (sent_.size() == 64) {
             return Status::queue_full;
         }
         try {
-            sent_.emplace_back(kind, frame);
+            sent_.emplace_back(data, data + length);
         } catch (...) {
             return Status::no_buffer;
         }
@@ -80,8 +82,13 @@ Status SimulatedTransport::send(CommandKind kind, const CommandFrame& frame) noe
     return Status::ok;
 }
 
-Status SimulatedTransport::receive(FeedbackFrame& out, Timeout timeout) noexcept
+Status SimulatedTransport::receive(std::uint8_t* data, std::size_t capacity,
+                                   std::size_t& length, Timeout timeout) noexcept
 {
+    length = 0;
+    if (!data || capacity == 0) {
+        return Status::invalid_argument;
+    }
     std::unique_lock<std::mutex> lock(mutex_);
     if (state_ != State::ready) {
         return state_ == State::stopped ? Status::stopped : Status::invalid_state;
@@ -97,21 +104,27 @@ Status SimulatedTransport::receive(FeedbackFrame& out, Timeout timeout) noexcept
     if (state_ == State::stopped) {
         return Status::stopped;
     }
-    if (!incoming_.empty()) {
-        out = incoming_.front();
+    const bool automatic = incoming_.empty();
+    if (automatic && (mode_ != Mode::chassis || Clock::now() < next_)) {
+        return Status::timeout;
+    }
+    const auto& message = automatic ? chassis_ : incoming_.front();
+    length = message.size();
+    if (length > capacity) {
+        return Status::buffer_too_small;
+    }
+    if (!automatic) {
+        std::copy(message.begin(), message.end(), data);
         incoming_.pop_front();
         return Status::ok;
-    }
-    if (mode_ != Mode::chassis || Clock::now() < next_) {
-        return Status::timeout;
     }
     // The optional 50 Hz source exists only in the WSL test peer.
     next_ += Timeout(20);
     if (next_ <= Clock::now()) {
         next_ = Clock::now() + Timeout(20);
     }
-    chassis_.bytes[22] = wire::bcc(chassis_.bytes.data(), 22);
-    out = chassis_;
+    chassis_[22] = wire::bcc(chassis_.data(), 22);
+    std::copy(chassis_.begin(), chassis_.end(), data);
     return Status::ok;
 }
 
@@ -123,28 +136,27 @@ Status SimulatedTransport::stop(Timeout) noexcept
     return Status::ok;
 }
 
-bool SimulatedTransport::inject(const FeedbackFrame& frame)
+bool SimulatedTransport::inject(const Bytes& bytes)
 {
     std::lock_guard<std::mutex> lock(mutex_);
-    if (state_ != State::ready || frame.length > frame.bytes.size() || incoming_.size() == 64) {
+    if (state_ != State::ready || incoming_.size() == 64) {
         return false;
     }
-    incoming_.push_back(frame);
+    incoming_.push_back(bytes);
     changed_.notify_one();
     return true;
 }
 
-bool SimulatedTransport::take_sent(CommandKind& kind, CommandFrame& frame)
+bool SimulatedTransport::take_sent(Bytes& bytes)
 {
     std::lock_guard<std::mutex> lock(mutex_);
     if (sent_.empty()) {
         return false;
     }
-    kind = sent_.front().first;
-    frame = sent_.front().second;
+    bytes.swap(sent_.front());
     sent_.pop_front();
     return true;
 }
 
-}  // namespace southbound
+}  // namespace northbound
 }  // namespace controller

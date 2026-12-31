@@ -22,7 +22,7 @@ Orin 保留原车业务、写入时机和逐字节读取流程。控制端通过
 | `/controller/in/command_frame` | Orin → 主控板 → CM7 | 校验后调用 `filter`。当前默认透传，逐次发送 11 字节，包括重复写入和机械臂历史尾字节 |
 | `/controller/out/feedback_frame` | CM7 → 主控板 → Orin | 每次成功接收有效的 24、19 或 8 字节反馈后按实际长度发布一次。无数据时静默 |
 
-`R680A_FRAME_TX` 覆盖下行，`R680A_FRAME_RX` 覆盖上行。北向不再打印正常帧，也没有 `feedback_hz` 参数。校验失败时在标准错误输出方向、长度和完整十六进制报文，并丢弃该帧。驱动报告的长度若超过通道最大缓冲区，只记录描述符错误，避免越界读取。
+`R680A_FRAME_TX` 覆盖下行，`R680A_FRAME_RX` 覆盖上行。北向不再打印正常帧，也没有 `feedback_hz` 参数。校验失败时在标准错误输出方向、长度和完整十六进制报文，并丢弃该帧。接收容量不足时，北向扩容重取完整消息。驱动报告的长度若超过通道最大池容量，节点只能记录传输错误，不能读取该描述符的内容。实板需保证回调长度不超过实际池槽容量。
 
 **选择运行方式**　实板与模拟使用同一北向代码。WSL 自动闭环只启动模拟构建。
 
@@ -32,7 +32,7 @@ Orin 保留原车业务、写入时机和逐字节读取流程。控制端通过
 | 默认构建，`R680A_SIMULATE=1` | `simulation (50 Hz)` | 南向测试底盘按最近一次速度生成 24 字节帧。测试后发零速 |
 | `CONTROLLER_BUILD_IPCS=ON` | `Southbound: IPCS` | 只走 IPCS，模拟变量无效。先确认板端模块、设备权限和 CM7。WSL 替身结果不能证明实板可用 |
 
-**启动和停止**　网关依次执行 `open`、`wait_ready`，就绪等待上限 3 秒。初始化失败时退出，先核对板端日志。接收超时继续等帧。对端失去就绪状态或发生致命接收错误时，排除故障后重启节点。先退出 Orin，再停控制端。参见[集成设计](CONTROLLER_DESIGN.md#gateway-p3)及[阶段审核](../plan.md)。
+**启动和停止**　网关依次执行 `open`、`wait_ready`，就绪等待上限 3 秒。初始化失败时退出，先核对板端日志。接收超时继续等帧。对端失去就绪状态、发生致命接收错误或发布异常时，接收线程会退出。排除故障后重启节点。先退出 Orin，再停控制端。参见[集成设计](CONTROLLER_DESIGN.md#gateway-p3)及[阶段审核](../plan.md)。
 
 **本机构建范围**　`src/ipcs_new/` 是主控板嵌入式驱动工程，在当前 Windows / WSL Ubuntu 环境无法编译通过。无需进入该目录执行 `make` 或 `colcon build`。按上面的 `bash init.sh loop` 验证两个 ROS 2 工程即可。驱动需在匹配目标板 BSP 的环境中另行构建。
 
@@ -49,8 +49,8 @@ Orin 保留原车业务、写入时机和逐字节读取流程。控制端通过
 | Orin 改动核对 | [开发更新对比](ORIN_DEVELOPMENT_DIFF.md)提供彩色目录树、逐行差异和收发样例。核对实际驱动时，先查包前缀，再看启动日志中的 `(no UART)` |
 | IPCS 驱动参考（本地可选） | `src/ipcs_new/`，入口见[文件地图](../AGENTS.md#文件地图)。现有源码包和离线安装包不含此目录 |
 | 主控板入口 | [main.cpp](../controller_ws/recipes-ros-controller/src/controller_gateway/main.cpp) 调用北向 [run.cpp](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/run.cpp)，初始化 ROS 2 并运行节点 |
-| 北向通信 | [northbound_transport/src/](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/) 下的 `controller_gateway.cpp` 负责 ROS 2 收发、下行分流和南向接收线程 |
-| 南向通信 | [southbound_transport/](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 提供 C++11 传输接口、协议校验、IPCS 与模拟实现及独立通道测试。见[南北向分层](CONTROLLER_DESIGN.md#gateway-layout) |
+| 北向通信 | [northbound_transport/src/](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/) 下的 `controller_gateway.cpp` 负责 ROS 2 收发、下行分流和接收线程。`include/controller_gateway/` 下的 `wire.hpp` 校验双向报文，`frame_error.hpp` 打印坏帧。模拟实现在 `test/support/` |
+| 南向通信 | [southbound_transport/](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 提供 C++11 通用字节接口、IPCS 实现及独立通道测试。见[南北向分层](CONTROLLER_DESIGN.md#gateway-layout) |
 | 开发约束 | `docs/REQUIREMENTS.md`、`AGENTS.md`、`docs/ORIN_DESIGN.md` 第 2、3 节 |
 | 设计与样例 | `docs/CONTROLLER_DESIGN.md` 第 3、4 节，`docs/verification.md` 中的对照方法 |
 | 使用与状态 | `docs/USER_GUIDE.md`、`docs/INDEX.md`、`docs/references.md`、`progress.md`、`features.json` |
@@ -76,7 +76,7 @@ _car_wsl_development/
 
 ### 选择南向实现
 
-六类指令和三类反馈共用托管通道 `INSTANCE=1`、`CHANNEL=1`。`bash init.sh loop` 固定使用模拟构建，自动启用模拟底盘。P3 需要重新构建控制端，Orin 源码未变。
+六类指令和三类反馈共用托管通道 `INSTANCE=1`、`CHANNEL=1`。`bash init.sh loop` 固定使用模拟构建，自动启用模拟底盘。本次调整需要重新构建控制端，Orin 源码未变。南向共享库升级为 `libcontroller_ipcs.so.2`，独立调用方需改用 `send(data, length)`、`receive(data, capacity, length, timeout)` 并重新编译链接。不要将旧库改名替代新库。
 
 实板在匹配 BSP 中按[南向构建说明](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)启用 `CONTROLLER_BUILD_IPCS=ON`，传入用户态头文件目录与静态库路径。Yocto 需要保留 `ipcs-uio.inc`，在 `local.conf` 中加入 `PACKAGECONFIG:append:pn-controller-gateway = " ipcs"` 并设置 `IPCS_SRC:pn-controller-gateway`。节点直接包含 IPCS 适配器和静态 UIO 库，离线包仍须板上单独提供匹配的 `ipc-shm` 内核模块。不要同时运行独立通道测试。撤销选项并重建可恢复模拟包。
 
@@ -347,7 +347,6 @@ meta-test/
         └── southbound_transport/
             ├── CMakeLists.txt、README.md
             ├── include/controller_gateway/
-            ├── src/
             └── ipcs/
                 ├── config/output/
                 └── stub_test/
@@ -485,6 +484,8 @@ export R680A_FRAME_RX=/wheeltec/frame_rx
 ```
 
 ## 更新记录
+
+- 2026-12-31　P3 修订后，协议校验、坏帧日志和模拟实现归入北向目录，南向只传原始字节。重新构建控制端，启动、验收及卸载命令保持不变。
 
 - 2026-12-31　P3 改为双向透传。控制端重新构建后按上表选用 IPCS 或测试源。移除北向周期参数及正常帧打印，自动验收改为比对南向提交字节。安装目录和卸载操作不变。
 

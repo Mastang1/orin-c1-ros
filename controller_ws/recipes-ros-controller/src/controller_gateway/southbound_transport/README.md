@@ -1,20 +1,20 @@
 # 南向通信与 IPCS 独立测试
 
-## P3 · 在节点中选择传输实现
+## 通用字节接口
 
-[节点](../northbound_transport/src/controller_gateway.cpp)持有抽象接口。[工厂](src/transport_factory.hpp)按构建选项选择实现。默认构建只链接[模拟端](src/simulated_transport.cpp)，独立运行默认静默。仅设置 `R680A_SIMULATE=1` 才启用 50 Hz 模拟底盘。自动测试用 `R680A_SIM_TX_FILE` 指向新文件，按顺序写出逐次提交的原始 11 字节。单元测试用默认构造的模拟端执行 `inject` 和 `take_sent`。
+北向代码只依赖 [ISouthboundTransport](include/controller_gateway/southbound_transport.hpp)。[入口](../main.cpp)选择 [IpcsTransport](ipcs/include/controller_gateway/ipcs_transport.hpp) 或[隔离测试实现](../northbound_transport/test/support/simulated_transport.cpp)，将构造函数传给北向。原始帧的长度、分类、BCC、分流和错误报文输出均由[北向](../northbound_transport/src/controller_gateway.cpp)负责。南向不读取业务字段。
 
-启用 `CONTROLLER_BUILD_IPCS=ON` 后节点直接使用 IPCS，忽略模拟变量。启动等待就绪最多 3 秒。普通接收超时继续等待，未就绪或 IO 错误按日志核对对端并重启节点。退出先停 Orin，再停控制端。原始报文校验失败时向标准错误输出方向、长度和全帧十六进制。托管回调要求驱动保证所报长度可读，超过通道最大池容量的错误描述符只报长度。
+1. `open()` 初始化，`wait_ready(timeout)` 等所选实例就绪。超时单位毫秒，0 表示立即检查。
+2. 单个发送者调用 `send(data, length)`，每次提交一条非空消息。数据只在调用期间借用。成功只表示本地提交，不自动重发。空指针、零长度返回 `invalid_argument`，超出通道最大池容量返回 `message_too_large`，申请失败返回 `no_buffer`。
+3. 单个接收者调用 `receive(data, capacity, length, timeout)`。成功后读取前 `length` 字节。容量不足时返回 `buffer_too_small` 和所需长度，目标不变，队首仍可读取。其他失败将 `length` 清零。空指针、零容量无效。
+4. `stop(timeout)` 唤醒接收者，等在途操作退出后释放驱动。超时可再次等待，析构时完成清理。
 
-## P2 · C++11 传输库
+## IPCS 实现
 
-[抽象接口](include/controller_gateway/southbound_transport.hpp)与 [IpcsTransport](ipcs/include/controller_gateway/ipcs_transport.hpp) 分开声明。[实现](ipcs/src/ipcs_transport.cpp)和[帧校验](include/controller_gateway/wire.hpp)独立于 ROS。六类下行、三类上行均使用宏 `INSTANCE`、`CHANNEL` 指定的同一托管通道，默认 `1/1`。当前 EB 配置中该实例对应 M7_1，TX/RX 中断为 11/10，通道 1 的池大小为 16、256、4096 字节。驱动初始化全部实例，只等待所选实例就绪。无此通道、非托管或无接收中断时，`open()` 在初始化前返回 `no_route`。
+[实现](ipcs/src/ipcs_transport.cpp)使用宏 `INSTANCE` 和 `CHANNEL` 指定的托管通道，默认 `1/1`。当前 EB 配置的 M7_1 对应 TX/RX 中断 11/10，通道 1 的池为 16、256、4096 字节。按一条消息一个缓冲区处理。需在实板核对池槽容量、内存、通知和 CM7 固件配置。
 
-按每个托管缓冲区一帧完整原始数据处理。下行 11 字节，上行 24、19 或 8 字节，CM7 必须按实际帧长申请足够大的池。待实板核对固件、内存布局、中断及此帧边界。
-
-- `open()` → `wait_ready(timeout)` 后由一个发送者逐次 `send`，一个消费者调用 `receive`。超时单位为毫秒，0 表示立即检查。发送成功表示本地提交。申请返回空指针时报告 `no_buffer`，具体原因需结合驱动日志。
-- 接收回调按字节复制、归还远端缓冲区，再交付自有副本。非目标托管通道也归还。坏帧返回 `invalid_frame`。64 个事件槽满时丢弃新事件并报告 `queue_full`，随后允许队首出队。仅 `ok` 时读取 `out.bytes` 前 `out.length` 字节。检测到对端未就绪时清空旧队列，重新调用 `wait_ready`。
-- 发送提交失败后停止新收发，避免重发及误归还本地缓冲区。调用 `stop(timeout)` 唤醒等待者，等在途发送和回调退出后释放驱动。超时可再等，析构会等待清理结束。
+- 按通道最大池容量预分配 64 个接收槽。回调按到达顺序占槽，逐字节复制，归还驱动缓冲区后才能交付。非目标通道也归还。超过最大池容量的描述符不读取数据，接收时返回 `message_too_large`。驱动必须保证指针有效、长度在实际槽内。
+- 队满时放弃新消息并报告 `queue_full`，仍允许读取已有消息。未就绪时丢弃旧队列。提交失败后不把本地发送缓冲区当作对端接收缓冲区释放。
 - 本版 UIO 全局管理所有实例，单进程只打开一次。初始化失败时部分映射可能已经解除，适配器禁止盲目释放和重试。正常释放后本版 UIO 仍保留文件打开标志。重启前须核对模块和设备状态，避免与独立通道测试同时占用实例。
 
 ### WSL 验证
@@ -29,7 +29,7 @@ colcon test --packages-select controller_gateway --return-code-on-test-failure -
 colcon test-result --verbose
 ```
 
-查看 [12 项测试](ipcs/test/test_ipcs_transport.cpp)。可把上述两个宏改为 `0/1` 检查另一回调入口，测试结束后按上面的命令恢复 `1/1`。仅部署控制端源码时可以省略本地替身。
+查看 [15 项测试](ipcs/test/test_ipcs_transport.cpp)。可把上述两个宏改为 `0/1` 检查另一回调入口，测试结束后按上面的命令恢复 `1/1`。仅部署控制端源码时可以省略本地替身。
 
 ### BSP 与 Yocto
 
@@ -42,7 +42,7 @@ IPCS_INSTANCE:pn-controller-gateway = "1"
 IPCS_CHANNEL:pn-controller-gateway = "1"
 ```
 
-执行 `bitbake controller-gateway`。如 sysroot 无唯一的 `ipc-shm-uio.ko`，设置 `IPCS_DRIVER_DIR:pn-controller-gateway` 为板上模块所在绝对目录。配置阶段只在任务私有副本编译带 `-fPIC` 的 UIO 静态库。内核模块由 `ipc-shm` 提供。用 `oe-pkgdata-util list-pkg-files controller-gateway-ipcs` 核对独立包中的 `libcontroller_ipcs.so.1`，头文件在开发包。移除该选项并重建即可回到默认模拟构建。
+执行 `bitbake controller-gateway`。如 sysroot 无唯一的 `ipc-shm-uio.ko`，设置 `IPCS_DRIVER_DIR:pn-controller-gateway` 为板上模块所在绝对目录。配置阶段只在任务私有副本编译带 `-fPIC` 的 UIO 静态库。内核模块由 `ipc-shm` 提供。用 `oe-pkgdata-util list-pkg-files controller-gateway-ipcs` 核对独立包中的 `libcontroller_ipcs.so.2`，头文件在开发包。接口签名已变，使用旧版共享库的调用方须按新头文件重新编译及链接。移除该选项并重建即可回到默认模拟构建。
 
 有匹配 BSP 头文件与可链接的用户态库时，目标板也可在控制端工作区执行 `colcon build --cmake-args -DCONTROLLER_BUILD_IPCS=ON -DIPCS_INCLUDE_DIR=/path/to/include -DIPCS_UIO_LIBRARY=/path/to/libipc-shm.a -DINSTANCE=1 -DCHANNEL=1`。开启后节点内含 IPCS 适配器和静态 UIO 库。须另行提供匹配的内核模块，不要与下方独立程序同时运行。
 

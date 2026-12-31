@@ -14,15 +14,12 @@
 #include <std_msgs/msg/u_int8_multi_array.hpp>
 
 #include "controller_gateway/controller_gateway.hpp"
-#include "controller_gateway/simulated_transport.hpp"
+#include "simulated_transport.hpp"
 
 namespace controller {
 namespace {
 using namespace std::chrono_literals;
-using southbound::CommandFrame;
-using southbound::CommandKind;
-using southbound::FeedbackFrame;
-using southbound::SimulatedTransport;
+using northbound::SimulatedTransport;
 using southbound::Status;
 using southbound::Timeout;
 using Frame = std_msgs::msg::UInt8MultiArray;
@@ -59,8 +56,12 @@ public:
   explicit FailedStartup(Status result) : result_(result) {}
   Status open() noexcept override {return result_;}
   Status wait_ready(Timeout) noexcept override {return Status::timeout;}
-  Status send(CommandKind, const CommandFrame &) noexcept override {return Status::invalid_state;}
-  Status receive(FeedbackFrame &, Timeout) noexcept override {return Status::invalid_state;}
+  Status send(const std::uint8_t *, std::size_t) noexcept override {return Status::invalid_state;}
+  Status receive(std::uint8_t *, std::size_t, std::size_t & length, Timeout) noexcept override
+  {
+    length = 0;
+    return Status::invalid_state;
+  }
   Status stop(Timeout) noexcept override {return Status::ok;}
 
 private:
@@ -105,19 +106,18 @@ TEST_F(ControllerGatewayTest, ForwardsOnlyValidFramesInOrderAndStaysSilentDuring
     }));
   EXPECT_FALSE(until([&] {return !frames.empty();}, 100ms));
 
-  using Write = std::pair<CommandKind, Payload>;
   const Payload park{0x7B,0,0,0,0,0,0,0,0,0x7B,0x7D};
-  const std::vector<Write> expected{
-    {CommandKind::velocity, {0x7B,0,0,0,0xFA,0,0,0,0,0x81,0x7D}},
-    {CommandKind::arm, {0xAA,1,0xF4,0,0,0,0,0,0x5F,0xBB,0xA5}},
-    {CommandKind::rgb, {0x7B,4,1,10,20,30,0,0,0,0x7E,0x7D}},
-    {CommandKind::lift, {0x7B,5,0,1,0x2C,0,0,0,0,0x53,0x7D}},
-    {CommandKind::security, {0x7B,0,0xB1,0,0,0,0,0,0,0xCA,0}},
-    {CommandKind::velocity, {0x7B,0,1,0,0,0,0,0,0,0x7A,0x7D}},
-    {CommandKind::recharge, {0x7B,1,0xA0,0,0,0,0,0,0,0xDA,0x7D}},
-    {CommandKind::velocity, park},
-    {CommandKind::velocity, park},
-    {CommandKind::arm, {0xAA,0,0,6,0x22,1,0x87,0,8,0xBB,0x7D}}
+  const std::vector<Payload> expected{
+    {0x7B,0,0,0,0xFA,0,0,0,0,0x81,0x7D},
+    {0xAA,1,0xF4,0,0,0,0,0,0x5F,0xBB,0xA5},
+    {0x7B,4,1,10,20,30,0,0,0,0x7E,0x7D},
+    {0x7B,5,0,1,0x2C,0,0,0,0,0x53,0x7D},
+    {0x7B,0,0xB1,0,0,0,0,0,0,0xCA,0},
+    {0x7B,0,1,0,0,0,0,0,0,0x7A,0x7D},
+    {0x7B,1,0xA0,0,0,0,0,0,0,0xDA,0x7D},
+    park,
+    park,
+    {0xAA,0,0,6,0x22,1,0x87,0,8,0xBB,0x7D}
   };
   const std::vector<Payload> reports{
     {0x7B,0,0,0xC8,0,0,0,0,0,0,0,0,0x40,0,0,0,0,0,0,0,0x5D,0xC0,0x6E,0x7D},
@@ -130,14 +130,6 @@ TEST_F(ControllerGatewayTest, ForwardsOnlyValidFramesInOrderAndStaysSilentDuring
       command.data = data;
       commands->publish(command);
     };
-  auto inject = [&](const Payload & data) {
-      FeedbackFrame frame;
-      frame.bytes.fill(0xEE);  // Only the declared length may reach ROS.
-      frame.length = data.size();
-      std::copy(data.begin(), data.end(), frame.bytes.begin());
-      return transport->inject(frame);
-    };
-
   // Follow invalid inputs with valid ones on both paths to establish processing order.
   testing::internal::CaptureStderr();
   send(park, 1);
@@ -146,20 +138,22 @@ TEST_F(ControllerGatewayTest, ForwardsOnlyValidFramesInOrderAndStaysSilentDuring
   send({0xAA,1,0xF4,0,0,0,0,0,0x5F,0xBB,0xA5,0xFF});
   send({0x7B,0,0,0,0xFA,0,0,0,0,0x80,0x7D});
   for (const auto & write : expected) {
-    send(write.second);
+    send(write);
   }
-  const bool bad_injected = inject({0x7C,5,0xDC,4,1,1,0xA0,0x7F});
+  const bool bad_injected = transport->inject({0x7C,5,0xDC,4,1,1,0xA0,0x7F});
+  // Force a capacity retry. Neither the diagnostic nor the next report may be truncated.
+  const bool long_injected = transport->inject({
+    0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,0xFF});
   bool injected = true;
   for (const auto & report : reports) {
-    injected = inject(report) && injected;
+    injected = transport->inject(report) && injected;
   }
 
-  std::vector<Write> sent;
+  std::vector<Payload> sent;
   auto collect = [&] {
-      CommandKind kind;
-      CommandFrame bytes;
-      while (transport->take_sent(kind, bytes)) {
-        sent.emplace_back(kind, Payload(bytes.begin(), bytes.end()));
+      Payload bytes;
+      while (transport->take_sent(bytes)) {
+        sent.push_back(bytes);
       }
     };
   const bool delivered = until([&] {
@@ -168,6 +162,9 @@ TEST_F(ControllerGatewayTest, ForwardsOnlyValidFramesInOrderAndStaysSilentDuring
     });
   const std::string errors = testing::internal::GetCapturedStderr();
   EXPECT_TRUE(bad_injected);
+  EXPECT_TRUE(long_injected);
+  EXPECT_NE(errors.find("Invalid feedback frame len=25 hex=00 01 02 03 04 05 06 07 08 09 0A 0B "
+    "0C 0D 0E 0F 10 11 12 13 14 15 16 17 FF"), std::string::npos) << errors;
   EXPECT_TRUE(injected);
   EXPECT_TRUE(delivered);
   EXPECT_NE(errors.find("len=0 hex="), std::string::npos) << errors;
@@ -181,7 +178,7 @@ TEST_F(ControllerGatewayTest, ForwardsOnlyValidFramesInOrderAndStaysSilentDuring
     }, 100ms));
   EXPECT_EQ(sent, expected);
   EXPECT_EQ(frames, reports);
-  ASSERT_TRUE(inject(reports.front()));
+  ASSERT_TRUE(transport->inject(reports.front()));
   ASSERT_TRUE(until([&] {return frames.size() > reports.size();}));
   EXPECT_EQ(frames.back(), reports.front());
 

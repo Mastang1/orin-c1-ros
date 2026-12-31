@@ -5,11 +5,10 @@
 #include <cstdio>
 
 namespace controller {
-namespace southbound {
+namespace northbound {
 
 // Preserve the complete rejected payload, including bad lengths and embedded zeros.
-// The IPCS callback may pass volatile UIO bytes. Do not allocate or throw here.
-inline void report_invalid(const char* direction, const volatile std::uint8_t* bytes,
+inline void report_invalid(const char* direction, const std::uint8_t* bytes,
                            std::size_t length) noexcept
 {
     flockfile(stderr);
@@ -21,5 +20,5 @@ inline void report_invalid(const char* direction, const volatile std::uint8_t* b
     funlockfile(stderr);
 }
 
-}  // namespace southbound
+}  // namespace northbound
 }  // namespace controller

@@ -14,8 +14,9 @@ public:
 
     Status open() noexcept override;
     Status wait_ready(Timeout timeout) noexcept override;
-    Status send(CommandKind kind, const CommandFrame& frame) noexcept override;
-    Status receive(FeedbackFrame& out, Timeout timeout) noexcept override;
+    Status send(const std::uint8_t* data, std::size_t length) noexcept override;
+    Status receive(std::uint8_t* data, std::size_t capacity,
+                   std::size_t& length, Timeout timeout) noexcept override;
     Status stop(Timeout timeout) noexcept override;
 
 private:

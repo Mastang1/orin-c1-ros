@@ -1,6 +1,6 @@
 #include <gtest/gtest.h>
 
-#include "controller_gateway/simulated_transport.hpp"
+#include "simulated_transport.hpp"
 #include "controller_gateway/wire.hpp"
 
 #include <vector>
@@ -8,24 +8,13 @@
 namespace controller {
 namespace {
 
-using namespace southbound;
+using namespace northbound;
+using wire::CommandKind;
 using Bytes = std::vector<std::uint8_t>;
-
-bool classify(const Bytes & data, CommandKind & kind)
-{
-  CommandFrame frame;
-  if (frame.size() != data.size()) {
-    return false;
-  }
-  std::copy(data.begin(), data.end(), frame.begin());
-  return wire::classify_command(frame, kind);
-}
 
 void expect_kind(const Bytes & data, CommandKind expected)
 {
-  CommandKind kind;
-  ASSERT_TRUE(classify(data, kind));
-  EXPECT_EQ(expected, kind);
+  EXPECT_EQ(expected, wire::classify_command(data.data(), data.size()));
 }
 
 Bytes with_bcc(Bytes data)
@@ -46,17 +35,18 @@ TEST(FrameCodec, EncodesVendorExamples)
   ASSERT_EQ(Status::ok, peer.open());
   ASSERT_EQ(Status::ok, peer.wait_ready(Timeout(0)));
   auto check = [&](const Bytes & expected) {
-      FeedbackFrame out;
-      ASSERT_EQ(Status::ok, peer.receive(out, Timeout(200)));
-      ASSERT_EQ(expected.size(), out.length);
-      EXPECT_TRUE(std::equal(expected.begin(), expected.end(), out.bytes.begin()));
+      Bytes out(expected.size());
+      std::size_t length = 0;
+      ASSERT_EQ(Status::ok, peer.receive(out.data(), out.size(), length, Timeout(200)));
+      EXPECT_EQ(expected.size(), length);
+      EXPECT_EQ(expected, out);
     };
   check(zero);
-  CommandFrame frame{{0x7B,0,0,0,0xFA,0,0,0,0,0x81,0x7D}};
-  ASSERT_EQ(Status::ok, peer.send(CommandKind::velocity, frame));
+  Bytes frame{0x7B,0,0,0,0xFA,0,0,0,0,0x81,0x7D};
+  ASSERT_EQ(Status::ok, peer.send(frame.data(), frame.size()));
   check(positive);
-  frame = {{0x7B,0,0,0,0,0,0,0xFE,0x0C,0x89,0x7D}};
-  ASSERT_EQ(Status::ok, peer.send(CommandKind::velocity, frame));
+  frame = {0x7B,0,0,0,0,0,0,0xFE,0x0C,0x89,0x7D};
+  ASSERT_EQ(Status::ok, peer.send(frame.data(), frame.size()));
   check(yaw);
 }
 
@@ -64,18 +54,16 @@ TEST(FrameCodec, PreservesSignedBigEndianVelocities)
 {
   auto data = with_bcc({0x7B,1,1,0x80,0,0x7F,0xFF,0xFE,0x0C,0,0x7D});
   expect_kind(data, CommandKind::velocity);
-  CommandFrame frame;
-  std::copy(data.begin(), data.end(), frame.begin());
   SimulatedTransport peer(SimulatedTransport::Mode::chassis);
   ASSERT_EQ(Status::ok, peer.open());
   ASSERT_EQ(Status::ok, peer.wait_ready(Timeout(0)));
-  ASSERT_EQ(Status::ok, peer.send(CommandKind::velocity, frame));
-  FeedbackFrame feedback;
-  ASSERT_EQ(Status::ok, peer.receive(feedback, Timeout(100)));
-  EXPECT_TRUE(std::equal(data.begin() + 3, data.begin() + 9, feedback.bytes.begin() + 2));
-  EXPECT_TRUE(wire::valid_feedback(feedback));
-  EXPECT_TRUE(wire::valid_command(CommandKind::velocity, frame));
-  EXPECT_FALSE(wire::valid_command(CommandKind::lift, frame));
+  ASSERT_EQ(Status::ok, peer.send(data.data(), data.size()));
+  Bytes feedback(24);
+  std::size_t length = 0;
+  ASSERT_EQ(Status::ok, peer.receive(feedback.data(), feedback.size(), length, Timeout(100)));
+  ASSERT_EQ(feedback.size(), length);
+  EXPECT_TRUE(std::equal(data.begin() + 3, data.begin() + 9, feedback.begin() + 2));
+  EXPECT_TRUE(wire::valid_feedback(feedback.data(), length));
 }
 
 TEST(FrameCodec, RecognizesAllNonVelocityWritesAndHistoricalTails)
@@ -103,8 +91,24 @@ TEST(FrameCodec, RejectsBadLengthHeaderBccTailAndUnknownCommands)
       with_bcc({0x7B,2,0,0,0,0,0,0,0,0,0x7D}),
       with_bcc({0x7B,4,0,1,2,3,4,0,0,0,0x7D})})
   {
-    CommandKind kind;
-    EXPECT_FALSE(classify(data, kind));
+    expect_kind(data, CommandKind::invalid);
+  }
+}
+
+TEST(FrameCodec, RejectsCorruptFeedbackAndWrongLengths)
+{
+  for (auto data : std::vector<Bytes>{
+      {0x7B,0,0,0xC8,0,0,0,0,0,0,0,0,0x40,0,0,0,0,0,0,0,0x5D,0xC0,0x6E,0x7D},
+      {0xFA,1,0xF4,3,0xE8,5,0xDC,7,0xD0,9,0xC4,0x0B,0xB8,0,0,0,0,0x94,0xFC},
+      {0x7C,5,0xDC,4,1,1,0xA1,0x7F}})
+  {
+    ASSERT_TRUE(wire::valid_feedback(data.data(), data.size()));
+    EXPECT_FALSE(wire::valid_feedback(data.data(), data.size() - 1));
+    for (std::size_t i = 0; i < data.size(); ++i) {
+      data[i] ^= 1;
+      EXPECT_FALSE(wire::valid_feedback(data.data(), data.size()));
+      data[i] ^= 1;
+    }
   }
 }
 

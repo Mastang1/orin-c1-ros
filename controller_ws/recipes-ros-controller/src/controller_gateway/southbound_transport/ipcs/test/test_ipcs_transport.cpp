@@ -6,10 +6,10 @@ extern "C" {
 
 #include <gtest/gtest.h>
 
-#include <algorithm>
 #include <atomic>
 #include <cerrno>
 #include <future>
+#include <numeric>
 #include <thread>
 #include <vector>
 
@@ -18,12 +18,8 @@ using namespace controller::southbound;
 using Bytes = std::vector<uint8_t>;
 
 const Timeout immediate(0);
-const CommandFrame park{{0x7B, 0, 0, 0, 0, 0, 0, 0, 0, 0x7B, 0x7D}};
-const Bytes chassis{0x7B, 0, 0, 0xC8, 0, 0, 0, 0, 0, 0, 0, 0,
-                    0x40, 0, 0, 0, 0, 0, 0, 0, 0x5D, 0xC0, 0x6E, 0x7D};
-const Bytes ranges{0xFA, 1, 0xF4, 3, 0xE8, 5, 0xDC, 7, 0xD0, 9, 0xC4,
-                   0x0B, 0xB8, 0, 0, 0, 0, 0x94, 0xFC};
-const Bytes charge{0x7C, 5, 0xDC, 4, 1, 1, 0xA1, 0x7F};
+const Bytes sample{0, 0xFF, 0, 0x84, 0x21, 0};
+const Bytes marker{0x80};
 
 // Only replace the C driver calls. Inject through the callbacks registered by the EB config.
 struct Driver {
@@ -33,8 +29,9 @@ struct Driver {
     bool synchronous_rx = false;
     int tx_result = 0;
     int release_result = 0;
-    CommandFrame tx{};
-    std::vector<CommandFrame> writes;
+    Bytes tx;
+    std::vector<Bytes> writes;
+    unsigned acquisitions = 0;
     void* pending = nullptr;
     int rx_channel = 0;
     unsigned releases = 0;
@@ -42,6 +39,12 @@ struct Driver {
     bool block_release = false;
     std::promise<void> entered;
     std::promise<void> resume;
+
+    std::size_t capacity() const
+    {
+        const auto& managed = config->shm_cfg[INSTANCE].channels[CHANNEL].ch.managed;
+        return managed.pools[managed.num_pools - 1].buf_size;
+    }
 
     void inject(Bytes data, int channel = CHANNEL)
     {
@@ -80,8 +83,11 @@ void* ipcsShmAcquireBuf(uint8_t instance, int channel, size_t length)
 {
     EXPECT_EQ(INSTANCE, instance);
     EXPECT_EQ(CHANNEL, channel);
-    EXPECT_EQ(driver->tx.size(), length);
-    return driver->exhausted ? nullptr : driver->tx.data();
+    ++driver->acquisitions;
+    if (driver->exhausted || length == 0 || length > driver->capacity())
+        return nullptr;
+    driver->tx.assign(length, 0xCC);
+    return driver->tx.data();
 }
 
 int ipcsShmTx(uint8_t instance, int channel, void* buf, size_t length)
@@ -92,7 +98,7 @@ int ipcsShmTx(uint8_t instance, int channel, void* buf, size_t length)
     EXPECT_EQ(driver->tx.size(), length);
     driver->writes.push_back(driver->tx);
     if (driver->synchronous_rx)
-        driver->inject(charge);
+        driver->inject(marker);
     return driver->tx_result;
 }
 
@@ -122,136 +128,191 @@ protected:
     {
         driver = &fake;
         ASSERT_EQ(Status::ok, link.open());
+        ASSERT_NE(nullptr, fake.config);
+        const auto& managed = fake.config->shm_cfg[INSTANCE].channels[CHANNEL].ch.managed;
+        ASSERT_GT(managed.num_pools, 0);
+        ASSERT_NE(nullptr, managed.pools);
     }
 
-    void expect_frame(const Bytes& expected)
+    Status send(const Bytes& payload)
     {
-        FeedbackFrame frame;
-        ASSERT_EQ(Status::ok, link.receive(frame, immediate));
-        ASSERT_EQ(expected.size(), frame.length);
-        EXPECT_TRUE(std::equal(expected.begin(), expected.end(), frame.bytes.begin()));
+        return link.send(payload.data(), payload.size());
+    }
+
+    void expect_message(const Bytes& expected)
+    {
+        Bytes actual(expected.size());
+        std::size_t length = 0;
+        ASSERT_EQ(Status::ok, link.receive(actual.data(), actual.size(), length, immediate));
+        EXPECT_EQ(expected.size(), length);
+        EXPECT_EQ(expected, actual);
+    }
+
+    Status receive_without_data(Timeout timeout = immediate)
+    {
+        uint8_t byte = 0xCC;
+        std::size_t length = 1;
+        const auto status = link.receive(&byte, 1, length, timeout);
+        EXPECT_EQ(0u, length);
+        EXPECT_EQ(0xCC, byte);
+        return status;
     }
 };
 
 TEST_F(IpcsTest, NeedsReadyPeerAndDropsQueuedDataOnDisconnect)
 {
     fake.ready = false;
-    FeedbackFrame frame;
     EXPECT_EQ(Status::not_ready, link.wait_ready(immediate));
     EXPECT_EQ(Status::timeout, link.wait_ready(Timeout(3)));
-    EXPECT_EQ(Status::not_ready, link.send(CommandKind::velocity, park));
-    EXPECT_EQ(Status::not_ready, link.receive(frame, immediate));
+    EXPECT_EQ(Status::not_ready, send(sample));
+    EXPECT_EQ(Status::not_ready, receive_without_data());
     EXPECT_TRUE(fake.writes.empty());
 
     fake.ready = true;
     ASSERT_EQ(Status::ok, link.wait_ready(immediate));
-    fake.inject(chassis);
+    fake.inject(sample);
     fake.ready = false;
-    EXPECT_EQ(Status::not_ready, link.receive(frame, immediate));
+    EXPECT_EQ(Status::not_ready, receive_without_data());
     fake.ready = true;
     ASSERT_EQ(Status::ok, link.wait_ready(immediate));
-    EXPECT_EQ(Status::timeout, link.receive(frame, immediate));
+    EXPECT_EQ(Status::timeout, receive_without_data());
 }
 
-TEST_F(IpcsTest, PreservesEveryWriteIncludingHistoricalTailsAndExit)
+TEST_F(IpcsTest, PreservesArbitraryBinaryPayloadsAndRepeatedWrites)
 {
     ASSERT_EQ(Status::ok, link.wait_ready(immediate));
-    struct Input {
-        CommandKind kind;
-        CommandFrame bytes;
-    };
-    const Input inputs[] = {
-        {CommandKind::velocity, {{0x7B, 0, 0, 0, 0xFA, 0, 0, 0, 0, 0x81, 0x7D}}},
-        {CommandKind::arm, {{0xAA, 1, 0xF4, 0, 0, 0, 0, 0, 0x5F, 0xBB, 0xA5}}},
-        {CommandKind::rgb, {{0x7B, 4, 1, 10, 20, 30, 0, 0, 0, 0x7E, 0x7D}}},
-        {CommandKind::lift, {{0x7B, 5, 0, 1, 0x2C, 0, 0, 0, 0, 0x53, 0x7D}}},
-        {CommandKind::security, {{0x7B, 0, 0xB1, 0, 0, 0, 0, 0, 0, 0xCA, 0}}},
-        {CommandKind::velocity, {{0x7B, 0, 1, 0, 0, 0, 0, 0, 0, 0x7A, 0x7D}}},
-        {CommandKind::recharge, {{0x7B, 1, 0xA0, 0, 0, 0, 0, 0, 0, 0xDA, 0x7D}}},
-        {CommandKind::velocity, park},
-        {CommandKind::velocity, park},
-        {CommandKind::arm, {{0xAA, 0, 0, 6, 0x22, 1, 0x87, 0, 8, 0xBB, 0x7D}}}
-    };
-    std::vector<CommandFrame> expected;
+    Bytes sequence(257);
+    std::iota(sequence.begin(), sequence.end(), 0);
+    const std::vector<Bytes> inputs{marker, sample, sample, Bytes(25, 0), sequence};
+
+    testing::internal::CaptureStderr();
     for (const auto& input : inputs) {
-        ASSERT_EQ(Status::ok, link.send(input.kind, input.bytes));
-        expected.push_back(input.bytes);
+        EXPECT_EQ(Status::ok, send(input));
+        fake.inject(input);
     }
-    EXPECT_EQ(expected, fake.writes);
+    for (const auto& input : inputs)
+        expect_message(input);
+    EXPECT_TRUE(testing::internal::GetCapturedStderr().empty());
+    EXPECT_EQ(inputs, fake.writes);
+    EXPECT_EQ(inputs.size(), fake.releases);
+    EXPECT_EQ(Status::timeout, receive_without_data());
 }
 
-TEST_F(IpcsTest, RejectsWrongTypeOrChecksumAndReportsExhaustion)
+TEST_F(IpcsTest, RejectsNullOrEmptyBuffersWithoutConsumingData)
 {
     ASSERT_EQ(Status::ok, link.wait_ready(immediate));
-    CommandFrame corrupt = park;
-    corrupt[9] ^= 1;
-    EXPECT_EQ(Status::invalid_frame, link.send(CommandKind::velocity, corrupt));
-    EXPECT_EQ(Status::invalid_frame, link.send(CommandKind::lift, park));
-    fake.exhausted = true;
-    EXPECT_EQ(Status::no_buffer, link.send(CommandKind::velocity, park));
+    EXPECT_EQ(Status::invalid_argument, link.send(nullptr, 1));
+    EXPECT_EQ(Status::invalid_argument, link.send(sample.data(), 0));
     EXPECT_TRUE(fake.writes.empty());
+    EXPECT_EQ(0u, fake.acquisitions);
+
+    fake.inject(sample);
+    std::size_t length = 123;
+    EXPECT_EQ(Status::invalid_argument, link.receive(nullptr, 1, length, immediate));
+    EXPECT_EQ(0u, length);
+    uint8_t byte = 0xCC;
+    length = 123;
+    EXPECT_EQ(Status::invalid_argument, link.receive(&byte, 0, length, immediate));
+    EXPECT_EQ(0u, length);
+    EXPECT_EQ(0xCC, byte);
+    EXPECT_EQ(Status::invalid_argument, receive_without_data(Timeout(-1)));
+    expect_message(sample);
+}
+
+TEST_F(IpcsTest, ShortReceiveReportsRequiredLengthAndKeepsQueueHead)
+{
+    ASSERT_EQ(Status::ok, link.wait_ready(immediate));
+    const Bytes first(103, 0x87);
+    fake.inject(first);
+    fake.inject(sample);
+    Bytes buffer(first.size() - 1, 0xCC);
+    std::size_t length = 0;
+    ASSERT_EQ(Status::buffer_too_small, link.receive(buffer.data(), buffer.size(), length, immediate));
+    ASSERT_EQ(first.size(), length);
+    EXPECT_EQ(Bytes(buffer.size(), 0xCC), buffer);
+    buffer.resize(length);
+    ASSERT_EQ(Status::ok, link.receive(buffer.data(), buffer.size(), length, immediate));
+    EXPECT_EQ(first.size(), length);
+    EXPECT_EQ(first, buffer);
+    expect_message(sample);
+    EXPECT_EQ(2u, fake.releases);
+}
+
+TEST_F(IpcsTest, UsesSelectedPoolLimitForBothDirections)
+{
+    ASSERT_EQ(Status::ok, link.wait_ready(immediate));
+    const Bytes maximum(fake.capacity(), 0xA5);
+    const Bytes excessive(maximum.size() + 1, 0x32);
+    EXPECT_EQ(Status::message_too_large, send(excessive));
+    EXPECT_EQ(0u, fake.acquisitions);
+    EXPECT_EQ(Status::ok, send(maximum));
+    ASSERT_EQ(1u, fake.writes.size());
+    EXPECT_EQ(maximum, fake.writes.front());
+
+    testing::internal::CaptureStderr();
+    fake.inject(excessive);
+    EXPECT_EQ(Status::message_too_large, receive_without_data());
+    EXPECT_TRUE(testing::internal::GetCapturedStderr().empty());
+    fake.inject(maximum);
+    expect_message(maximum);
+    EXPECT_EQ(2u, fake.releases);
+}
+
+TEST_F(IpcsTest, ExhaustedPoolDoesNotSubmitOrRetry)
+{
+    ASSERT_EQ(Status::ok, link.wait_ready(immediate));
+    fake.exhausted = true;
+    EXPECT_EQ(Status::no_buffer, send(sample));
+    EXPECT_EQ(1u, fake.acquisitions);
+    EXPECT_TRUE(fake.writes.empty());
+    fake.exhausted = false;
+    EXPECT_EQ(Status::ok, send(marker));
+    ASSERT_EQ(1u, fake.writes.size());
+    EXPECT_EQ(marker, fake.writes.front());
 }
 
 TEST_F(IpcsTest, FailedSubmissionDoesNotReleaseLocalBufferOrRetry)
 {
     ASSERT_EQ(Status::ok, link.wait_ready(immediate));
     fake.tx_result = -ENOMEM;
-    EXPECT_EQ(Status::queue_full, link.send(CommandKind::velocity, park));
-    EXPECT_EQ(Status::io_error, link.send(CommandKind::velocity, park));
+    EXPECT_EQ(Status::queue_full, send(sample));
+    EXPECT_EQ(Status::io_error, send(sample));
     EXPECT_EQ(1u, fake.writes.size());
     EXPECT_EQ(0u, fake.releases);
 }
 
-TEST_F(IpcsTest, CopiesFeedbackInOrderAndAcceptsCallbackInsideSend)
+TEST_F(IpcsTest, CopiesInOrderAndAcceptsCallbackInsideSend)
 {
     ASSERT_EQ(Status::ok, link.wait_ready(immediate));
-    fake.inject(chassis);
-    fake.inject(ranges);
+    fake.inject(sample);
     fake.synchronous_rx = true;
-    ASSERT_EQ(Status::ok, link.send(CommandKind::velocity, park));
-    EXPECT_EQ(3u, fake.releases);
-    expect_frame(chassis);
-    expect_frame(ranges);
-    expect_frame(charge);
+    ASSERT_EQ(Status::ok, send(sample));
+    EXPECT_EQ(2u, fake.releases);
+    expect_message(sample);
+    expect_message(marker);
 }
 
-TEST_F(IpcsTest, ReturnsBuffersEvenForOtherChannelsOrInvalidFeedback)
+TEST_F(IpcsTest, ReturnsBuffersOnUnselectedChannelsWithoutDelivery)
 {
     ASSERT_EQ(Status::ok, link.wait_ready(immediate));
-    FeedbackFrame frame;
-    frame.length = 17;
-    fake.inject(chassis, CHANNEL == 2 ? 1 : 2);
-    EXPECT_EQ(Status::timeout, link.receive(frame, immediate));
-    for (Bytes invalid : {charge, ranges, chassis}) {
-        invalid[invalid.size() - 2] ^= 1;
-        fake.inject(invalid);
-        EXPECT_EQ(Status::invalid_frame, link.receive(frame, immediate));
-    }
-    testing::internal::CaptureStderr();
-    fake.inject(Bytes{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-                      16, 17, 18, 19, 20, 21, 22, 23, 0xFF});
-    EXPECT_EQ("Invalid feedback frame len=25 hex=00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D "
-              "0E 0F 10 11 12 13 14 15 16 17 FF\n", testing::internal::GetCapturedStderr());
-    EXPECT_EQ(Status::invalid_frame, link.receive(frame, immediate));
-    EXPECT_EQ(17u, frame.length);
-    EXPECT_EQ(5u, fake.releases);
+    fake.inject(sample, CHANNEL == 2 ? 1 : 2);
+    EXPECT_EQ(Status::timeout, receive_without_data());
+    EXPECT_EQ(1u, fake.releases);
 }
 
-TEST_F(IpcsTest, OverflowReportsLossAndKeepsFirst64Frames)
+TEST_F(IpcsTest, OverflowReportsLossAndKeepsFirst64Messages)
 {
     ASSERT_EQ(Status::ok, link.wait_ready(immediate));
-    fake.inject(chassis);
-    for (int i = 1; i < 64; ++i)
-        fake.inject(ranges);
-    fake.inject(charge);
-    FeedbackFrame frame;
-    EXPECT_EQ(Status::queue_full, link.receive(frame, immediate));
-    fake.inject(charge);  // Continued overload cannot starve the oldest frame.
-    expect_frame(chassis);
-    EXPECT_EQ(Status::queue_full, link.receive(frame, immediate));
-    for (int i = 1; i < 64; ++i)
-        expect_frame(ranges);
-    EXPECT_EQ(Status::timeout, link.receive(frame, immediate));
+    for (uint8_t i = 0; i < 64; ++i)
+        fake.inject(Bytes{i});
+    fake.inject(sample);
+    EXPECT_EQ(Status::queue_full, receive_without_data());
+    fake.inject(sample);  // Continued overload cannot starve the oldest message.
+    expect_message(Bytes{0});
+    EXPECT_EQ(Status::queue_full, receive_without_data());
+    for (uint8_t i = 1; i < 64; ++i)
+        expect_message(Bytes{i});
+    EXPECT_EQ(Status::timeout, receive_without_data());
     EXPECT_EQ(66u, fake.releases);
 }
 
@@ -259,9 +320,8 @@ TEST_F(IpcsTest, FailedReleasePreventsDelivery)
 {
     ASSERT_EQ(Status::ok, link.wait_ready(immediate));
     fake.release_result = -EIO;
-    fake.inject(chassis);
-    FeedbackFrame frame;
-    EXPECT_EQ(Status::io_error, link.receive(frame, immediate));
+    fake.inject(sample);
+    EXPECT_EQ(Status::io_error, receive_without_data());
     EXPECT_EQ(1u, fake.releases);
 }
 
@@ -272,14 +332,13 @@ TEST_F(IpcsTest, RejectsSecondOwnerAndWakesReceiverOnStop)
     EXPECT_EQ(Status::invalid_state, other.open());
     EXPECT_EQ(Status::invalid_argument, link.stop(Timeout(-1)));
     auto received = std::async(std::launch::async, [this] {
-        FeedbackFrame frame;
-        return link.receive(frame, Timeout(5000));
+        return receive_without_data(Timeout(5000));
     });
     EXPECT_EQ(std::future_status::timeout, received.wait_for(Timeout(10)));
     EXPECT_EQ(Status::ok, link.stop(Timeout(1000)));
     EXPECT_EQ(std::future_status::ready, received.wait_for(Timeout(1000)));
     EXPECT_EQ(Status::stopped, received.get());
-    EXPECT_EQ(Status::stopped, link.send(CommandKind::velocity, park));
+    EXPECT_EQ(Status::stopped, send(sample));
     EXPECT_EQ(1u, fake.frees.load());
 }
 
@@ -287,8 +346,8 @@ TEST_F(IpcsTest, UnknownSubmissionIsNotRetried)
 {
     ASSERT_EQ(Status::ok, link.wait_ready(immediate));
     fake.tx_result = -EIO;
-    EXPECT_EQ(Status::submission_unknown, link.send(CommandKind::velocity, park));
-    EXPECT_EQ(Status::io_error, link.send(CommandKind::velocity, park));
+    EXPECT_EQ(Status::submission_unknown, send(sample));
+    EXPECT_EQ(Status::io_error, send(sample));
     EXPECT_EQ(1u, fake.writes.size());
     EXPECT_EQ(0u, fake.releases);
 }
@@ -301,10 +360,12 @@ TEST_P(StopTest, StopCanRetryAfterInFlightCallbackDrains)
     ASSERT_EQ(Status::ok, link.wait_ready(immediate));
     fake.block_release = true;
     auto entered = fake.entered.get_future();
-    std::thread callback([this] { fake.inject(chassis); });
+    std::thread callback([this] { fake.inject(sample); });
     const auto state = entered.wait_for(Timeout(1000));
     EXPECT_EQ(std::future_status::ready, state);
     if (state == std::future_status::ready) {
+        // A reserved RX slot cannot be read until ReleaseBuf has succeeded.
+        EXPECT_EQ(Status::timeout, receive_without_data());
         EXPECT_EQ(Status::timeout, link.stop(Timeout(5)));
         EXPECT_EQ(0u, fake.frees.load());
     }

@@ -6,26 +6,31 @@
 #include <cstdio>
 #include <deque>
 #include <mutex>
-#include <utility>
+#include <vector>
 
 namespace controller {
-namespace southbound {
+namespace northbound {
+
+using southbound::Status;
+using southbound::Timeout;
 
 // Test peer. The default mode has no automatic source, so idle RX is observable.
-class SimulatedTransport final : public ISouthboundTransport {
+class SimulatedTransport final : public southbound::ISouthboundTransport {
 public:
+    using Bytes = std::vector<std::uint8_t>;
     enum class Mode { manual, passive, chassis };
     explicit SimulatedTransport(Mode mode = Mode::manual, const char* trace_path = nullptr);
     ~SimulatedTransport() noexcept override;
 
     Status open() noexcept override;
     Status wait_ready(Timeout timeout) noexcept override;
-    Status send(CommandKind kind, const CommandFrame& frame) noexcept override;
-    Status receive(FeedbackFrame& out, Timeout timeout) noexcept override;
+    Status send(const std::uint8_t* data, std::size_t length) noexcept override;
+    Status receive(std::uint8_t* data, std::size_t capacity,
+                   std::size_t& length, Timeout timeout) noexcept override;
     Status stop(Timeout timeout) noexcept override;
 
-    bool inject(const FeedbackFrame& frame);
-    bool take_sent(CommandKind& kind, CommandFrame& frame);
+    bool inject(const Bytes& bytes);
+    bool take_sent(Bytes& bytes);
 
 private:
     using Clock = std::chrono::steady_clock;
@@ -33,14 +38,14 @@ private:
     std::mutex mutex_;
     std::condition_variable changed_;
     State state_ = State::idle;
-    std::deque<FeedbackFrame> incoming_;
-    std::deque<std::pair<CommandKind, CommandFrame>> sent_;
+    std::deque<Bytes> incoming_;
+    std::deque<Bytes> sent_;
 
     const Mode mode_;
     std::FILE* trace_ = nullptr;
     Clock::time_point next_;
-    FeedbackFrame chassis_;
+    Bytes chassis_;
 };
 
-}  // namespace southbound
+}  // namespace northbound
 }  // namespace controller

@@ -34,10 +34,9 @@ if(CONTROLLER_BUILD_IPCS)
   target_link_libraries(controller_ipcs_objects PUBLIC "${IPCS_UIO_LIBRARY}" Threads::Threads rt)
   add_library(controller_ipcs SHARED)
   target_link_libraries(controller_ipcs PUBLIC controller_ipcs_objects)
-  set_target_properties(controller_ipcs PROPERTIES VERSION 1.0.0 SOVERSION 1 LINK_FLAGS "-Wl,--no-undefined")
+  set_target_properties(controller_ipcs PROPERTIES VERSION 2.0.0 SOVERSION 2 LINK_FLAGS "-Wl,--no-undefined")
   install(TARGETS controller_ipcs LIBRARY DESTINATION lib)
-  install(DIRECTORY ../include/ include/ DESTINATION include
-    PATTERN "simulated_transport.hpp" EXCLUDE)
+  install(DIRECTORY ../include/ include/ DESTINATION include)
 endif()
 
 # The stub tree is a sibling of controller_ws in the full checkout only.

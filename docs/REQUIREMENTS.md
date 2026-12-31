@@ -19,7 +19,7 @@
 
 ## 板间传输
 
-主控板按对端划分[南北向传输](CONTROLLER_DESIGN.md#gateway-layout)。`northbound_transport/` 管理对 Orin 的 ROS 2 通信，`southbound_transport/` 通过统一接口连接 CM7 或隔离的模拟实现。双方均可收发。保持单包交付，包根唯一 C++ 源文件为 `main.cpp`。
+主控板按对端划分[南北向传输](CONTROLLER_DESIGN.md#gateway-layout)。`northbound_transport/` 管理对 Orin 的 ROS 2 通信、接收线程及全部协议处理。`southbound_transport/` 提供通用 C++11 字节收发接口和 IPCS 实现，只处理传输生命周期、驱动回调、消息排队和缓冲区管理。`main.cpp` 按构建配置注入 IPCS 或独立的测试实现。保持单包交付，包根唯一 C++ 源文件为 `main.cpp`。
 
 控制器工作区为 `controller_ws/`，控制器 ROS 2 包与节点名均为 `controller_gateway`，程序名为 `controller_gateway_node`。Orin 继续作为独立 overlay 使用。板间只使用两个 ROS 2 应用话题。保留原车业务话题。ROS 2 系统话题不计入这两个通道。
 
@@ -43,7 +43,7 @@
 | 下行分发 | 从 `/controller/in/command_frame` 接收指令，校验后按与 CM7 约定的路由交给 IPCS。覆盖速度、机械臂、灯光、升降、回充与安全控制 | 正常链路每条有效输入按序分发一次，保留全部 11 字节，含机械臂历史尾字节。重复指令、双写和退出时的停车及收臂均不合并。无效输入不得分发，失败可追踪 |
 | 上行报文 | 接收 IPCS 对端上传的数据，按已确认的帧边界发布到 `/controller/out/feedback_frame` | 每个完整有效帧按接收顺序发布一次。逐字节核对底盘 24、测距 19、回充 8 字节。无输入、对端未就绪或断流时不发布模拟帧、不重发旧帧 |
 
-北向校验布局、长度、帧头、BCC、帧尾及原协议类型。校验通过后由 `filter` 按帧头 `switch`，预留本地处理入口，当前仅 `default` 原样透传。两方向校验失败均打印整帧十六进制数据并丢弃。正常收发不逐帧打印。节点负责打开、等待就绪、启动接收线程、停止和回收。本次不扩展自动重连。
+北向使用 `send(data, length)` 和 `receive(data, capacity, length, timeout)` 逐条传递原始消息。接收容量不足时保留队首，由北向扩容重取。北向校验布局、长度、帧头、BCC、帧尾及原协议类型。校验通过后由 `filter` 按帧头 `switch`，预留本地处理入口，当前仅 `default` 原样透传。两方向校验失败均打印整帧十六进制数据并丢弃。正常收发不逐帧打印。节点负责打开、等待就绪、启动接收线程、停止和回收。本次不扩展自动重连。
 
 实板路径不启动模拟反馈定时器，不用最后速度推算反馈。日志可用于排障，不能代替分发或作为对端执行成功的证据。不添加第三个话题或私有应答。WSL 保留隔离模拟回归，不能与实板反馈同时发布。阶段交付与用户审核见[南向通信计划](../plan.md)。板级配置与验收要点见[主控板详细设计](CONTROLLER_DESIGN.md#ipcs-plan)。
 

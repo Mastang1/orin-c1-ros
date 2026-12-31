@@ -2,13 +2,13 @@
 
 ## 接手先读
 
-**当前进度**　2026-12-31，用户已确认 Stub Test、P1、P2 通过，并将 P3 扩展至编码与模拟验证。[双向透传](docs/CONTROLLER_DESIGN.md#gateway-p3)已接入，待用户审核 P3。六类指令及三类反馈共用 `INSTANCE`、`CHANNEL`，默认均为 1。WSL 验收见[进度](progress.md#p3-review)。Yocto ARM64、板端 UIO 及 CM7 联调仍待验证。
+**当前进度**　2026-12-31，用户已确认 Stub Test、P1、P2 通过，并将 P3 扩展至编码与模拟验证。[双向透传](docs/CONTROLLER_DESIGN.md#gateway-p3)已按用户确认的通用字节接口修订，待用户审核 P3。六类指令及三类反馈共用 `INSTANCE`、`CHANNEL`，默认均为 1。WSL 验收见[进度](progress.md#p3-review)。Yocto ARM64、板端 UIO 及 CM7 联调仍待验证。
 
 | 阶段 | 本次允许交付的内容 | 状态 | 用户审核记录 |
 |---|---|---|---|
 | [P1](#p1) | [南向抽象接口与完整函数签名设计](docs/CONTROLLER_DESIGN.md#southbound-p1) | 已通过 | 2026-12-31 用户审核通过 C++11 五接口方案 |
 | [P2](#p2) | 按已批准的接口开发 IPCS 实现 | 已通过 | 2026-12-31 用户审核通过 P2，要求执行 P3 |
-| [P3](#p3) | 南北向双向透传、分流入口及模拟验证 | 待审核 | — |
+| [P3](#p3) | 北向协议处理、南向通用字节收发、双向透传及模拟验证 | 待审核 | — |
 
 **每次只处理一个阶段。** 完成后将该行改为“待审核”，更新本页当前进度和 [progress.md](progress.md)，列出交付路径、验证结果、未决问题和下一步。按 [AGENTS.md](AGENTS.md) 同步手册、检查、提交并核对推送，随后结束本轮，等待用户审核。P3 也必须停止。
 
@@ -65,10 +65,12 @@
 
 ## P3 · 基于南向接口实现双向透传
 
-**2026-12-31 送审**　按用户本轮确认，P3 同时交付设计、实现和模拟验收。见[主控板详细设计](docs/CONTROLLER_DESIGN.md)、[节点](controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/controller_gateway.cpp)、[南向实现](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)及[测试记录](progress.md#p3-review)。
+**2026-12-31 修订送审**　用户确认调整 P1 的收发参数，保留五个操作。P3 同时交付分层修订、实现和回归结果。见[主控板详细设计](docs/CONTROLLER_DESIGN.md)、[节点](controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/controller_gateway.cpp)、[南向实现](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)及[测试记录](progress.md#p3-review)。
+
+南向只向北向提供 `ISouthboundTransport`。调用 `send(data, length)` 和 `receive(data, capacity, length, timeout)` 传递一条完整原始消息。IPCS 负责通道、缓冲区、回调和队列。北向独立处理业务帧，测试模拟端位于北向测试目录。
 
 1. 下行在北向校验 ROS 布局和 11 字节协议，调用 `filter` 按帧头分流。保留本地处理入口，目前仅 `default` 分支，全部有效帧逐次原样调用 `send`。
-2. 上行由接收线程调用 `receive`，有效的 24、19、8 字节反馈按序发布。删除北向常规帧打印、速度缓存和周期反馈。双向校验失败打印完整十六进制报文并丢弃。
+2. 上行由北向接收线程调用 `receive`，容量不足时扩容重取。有效的 24、19、8 字节反馈按序发布。删除北向常规帧打印、速度缓存和周期反馈。双向校验失败打印完整十六进制报文并丢弃。
 3. 启动调用 `open`、`wait_ready`，停止调用 `stop` 并等待接收线程退出。本次不扩展重连策略。模拟实现支持注入 RX 和核对 TX。分别验证无输入不发布、恢复不重放、重复指令及退出尾帧。
 
 **停止条件**　提交推送后等待 P3 审核。实板构建与 CM7 收发须另行记录。

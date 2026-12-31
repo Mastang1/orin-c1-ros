@@ -1,11 +1,11 @@
 #include "controller_gateway/ipcs_transport.hpp"
-#include "controller_gateway/wire.hpp"
-#include "controller_gateway/frame_error.hpp"
-
+#include <algorithm>
+#include <array>
 #include <cerrno>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
+#include <vector>
 
 extern "C" {
 #include <stddef.h>
@@ -32,23 +32,26 @@ constexpr std::uint8_t instance_id = INSTANCE;
 constexpr int channel_id = CHANNEL;
 using Clock = std::chrono::steady_clock;
 
-bool supported_route()
+std::size_t channel_capacity()
 {
     const auto& config = ipcs_shm_instances_cfg;
     if (instance_id >= config.num_instances) {
-        return false;
+        return 0;
     }
     const auto& instance = config.shm_cfg[instance_id];
     if (channel_id >= instance.num_channels || instance.inter_core_rx_irq == IPC_IRQ_NONE) {
-        return false;
+        return 0;
     }
     const auto& channel = instance.channels[channel_id];
     if (channel.type != IPC_SHM_MANAGED) {
-        return false;
+        return 0;
     }
     const auto& managed = channel.ch.managed;
-    // EB lists pools in ascending order. Smaller pools may still carry short frames.
-    return managed.num_pools > 0 && managed.pools[managed.num_pools - 1].buf_size >= 24;
+    std::size_t capacity = 0;
+    for (int i = 0; i < managed.num_pools; ++i) {
+        capacity = std::max<std::size_t>(capacity, managed.pools[i].buf_size);
+    }
+    return capacity;
 }
 
 bool deadline_for(Timeout timeout, Clock::time_point& deadline)
@@ -65,8 +68,9 @@ bool deadline_for(Timeout timeout, Clock::time_point& deadline)
 enum class Phase { idle, opening, waiting, ready, failed, stopping, stopped };
 
 struct Event {
-    FeedbackFrame frame;
-    Status result = Status::invalid_frame;
+    std::vector<std::uint8_t> bytes;
+    std::size_t length = 0;
+    bool ready = false;
 };
 
 // IPCS initializes and frees all EB instances as a single process-wide device.
@@ -108,14 +112,24 @@ struct Session {
         }
     }
 
-    void push(const Event& event)
+    // Reserve in arrival order. A slot becomes readable only after ReleaseBuf.
+    Event* enqueue(const volatile std::uint8_t* src, std::size_t size)
     {
         if (count == events.size()) {
             overflow = true;
-        } else {
-            events[(head + count) % events.size()] = event;
-            ++count;
+            return nullptr;
         }
+        auto& event = events[(head + count) % events.size()];
+        event.ready = false;
+        event.length = size;
+        if (size <= event.bytes.size()) {
+            // UIO requires bytewise loads. Never read an oversized descriptor.
+            for (std::size_t i = 0; i < size; ++i) {
+                event.bytes[i] = src[i];
+            }
+        }
+        ++count;
+        return &event;
     }
 
     Status probe(bool allow_ready)
@@ -165,55 +179,34 @@ void receive_managed(std::uint8_t instance, int channel, void* buffer, std::size
     const bool selected = instance == instance_id && channel == channel_id;
     const bool accept = selected && session->phase == Phase::ready;
     const auto generation = session->generation;
+    Event* const event = accept && buffer
+        ? session->enqueue(static_cast<const volatile std::uint8_t*>(buffer), size) : nullptr;
     lock.unlock();
 
-    Event event;
-    if (accept && buffer) {
-        // The driver owns [buffer, buffer + size) until ReleaseBuf. Access UIO bytewise.
-        const auto* src = static_cast<const volatile std::uint8_t*>(buffer);
-        const auto& route = ipcs_shm_instances_cfg.shm_cfg[instance_id].channels[channel_id];
-        const auto& managed = route.ch.managed;
-        if (size > managed.pools[managed.num_pools - 1].buf_size) {
-            // Impossible descriptor. No readable payload can be inferred from this size.
-            std::fprintf(stderr, "Invalid IPCS buffer length=%zu exceeds managed pool\n", size);
-        } else if (size > event.frame.bytes.size()) {
-            report_invalid("feedback", src, size);
-        } else {
-            event.frame.length = size;
-            for (std::size_t i = 0; i < size; ++i) {
-                event.frame.bytes[i] = src[i];
-            }
-            if (wire::valid_feedback(event.frame)) {
-                event.result = Status::ok;
-            } else {
-                report_invalid("feedback", event.frame.bytes.data(), size);
-            }
-        }
-    }
     // Every EB managed channel is active, even when its data is not selected.
     const int rc = buffer ? ipcsShmReleaseBuf(instance, channel, buffer) : -EINVAL;
 
     lock.lock();
     if (rc != 0) {
         session->fail();
-    } else if (accept && session->phase == Phase::ready && generation == session->generation) {
-        session->push(event);
+    } else if (event && generation == session->generation) {
+        event->ready = true;
     }
     --session->callbacks;
     changed.notify_all();
 }
 
-Status submit(const CommandFrame& frame)
+Status submit(const std::uint8_t* data, std::size_t length)
 {
-    void* buffer = ipcsShmAcquireBuf(instance_id, channel_id, frame.size());
+    void* buffer = ipcsShmAcquireBuf(instance_id, channel_id, length);
     if (!buffer) {
         return Status::no_buffer;
     }
     auto* dest = static_cast<volatile std::uint8_t*>(buffer);
-    for (std::size_t i = 0; i < frame.size(); ++i) {
-        dest[i] = frame[i];
+    for (std::size_t i = 0; i < length; ++i) {
+        dest[i] = data[i];
     }
-    const int rc = ipcsShmTx(instance_id, channel_id, buffer, frame.size());
+    const int rc = ipcsShmTx(instance_id, channel_id, buffer, length);
     // ReleaseBuf accepts only remote RX buffers. Never return a local TX buffer there.
     if (rc == 0) {
         return Status::ok;
@@ -280,8 +273,17 @@ Status IpcsTransport::open() noexcept
     if (s.phase != Phase::idle || owner || unavailable) {
         return Status::invalid_state;
     }
-    if (!supported_route()) {
+    const std::size_t capacity = channel_capacity();
+    if (capacity == 0) {
         return Status::no_route;
+    }
+    // Allocate once, outside the driver's callback and before publishing the owner.
+    try {
+        for (auto& event : s.events) {
+            event.bytes.resize(capacity);
+        }
+    } catch (...) {
+        return Status::no_buffer;
     }
     s.phase = Phase::opening;
     owner = &s;
@@ -317,8 +319,11 @@ Status IpcsTransport::wait_ready(Timeout timeout) noexcept
     }
 }
 
-Status IpcsTransport::send(CommandKind kind, const CommandFrame& frame) noexcept
+Status IpcsTransport::send(const std::uint8_t* data, std::size_t length) noexcept
 {
+    if (!data || length == 0) {
+        return Status::invalid_argument;
+    }
     std::unique_lock<std::mutex> lock(gate);
     auto& s = state_->session;
     const Status status = s.probe(false);
@@ -328,15 +333,13 @@ Status IpcsTransport::send(CommandKind kind, const CommandFrame& frame) noexcept
     if (s.sending) {
         return Status::invalid_state;
     }
-    if (!wire::valid_command(kind, frame)) {
-        lock.unlock();
-        report_invalid("command", frame.data(), frame.size());
-        return Status::invalid_frame;
+    if (length > s.events.front().bytes.size()) {
+        return Status::message_too_large;
     }
     // One producer. A synchronous callback from Tx must be able to enter the gate.
     s.sending = true;
     lock.unlock();
-    const Status result = submit(frame);
+    const Status result = submit(data, length);
     lock.lock();
     s.sending = false;
     if (result != Status::ok && result != Status::no_buffer) {
@@ -347,10 +350,12 @@ Status IpcsTransport::send(CommandKind kind, const CommandFrame& frame) noexcept
     return result;
 }
 
-Status IpcsTransport::receive(FeedbackFrame& out, Timeout timeout) noexcept
+Status IpcsTransport::receive(std::uint8_t* data, std::size_t capacity,
+                              std::size_t& length, Timeout timeout) noexcept
 {
+    length = 0;
     Clock::time_point deadline;
-    if (!deadline_for(timeout, deadline)) {
+    if (!data || capacity == 0 || !deadline_for(timeout, deadline)) {
         return Status::invalid_argument;
     }
     std::unique_lock<std::mutex> lock(gate);
@@ -366,15 +371,23 @@ Status IpcsTransport::receive(FeedbackFrame& out, Timeout timeout) noexcept
             s.report_before_pop = false;
             return Status::queue_full;
         }
-        if (s.count != 0) {
+        if (s.count != 0 && s.events[s.head].ready) {
             const auto& event = s.events[s.head];
-            if (event.result == Status::ok) {
-                out = event.frame;
+            const bool oversized = event.length > event.bytes.size();
+            if (!oversized && event.length > capacity) {
+                length = event.length;
+                s.report_before_pop = false;
+                return Status::buffer_too_small;
             }
             s.head = (s.head + 1) % s.events.size();
             --s.count;
             s.report_before_pop = true;
-            return event.result;
+            if (oversized) {
+                return Status::message_too_large;
+            }
+            length = event.length;
+            std::copy_n(event.bytes.data(), length, data);
+            return Status::ok;
         }
         const auto now = Clock::now();
         if (now >= deadline) {

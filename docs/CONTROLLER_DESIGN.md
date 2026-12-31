@@ -27,10 +27,10 @@
 
 | 通信侧 | 对端与职责 | 当前状态 |
 |---|---|---|
-| 北向 `northbound_transport/` | 面向 Orin NX，负责 ROS 2 订阅、发布和生命周期 | 一条执行器线程处理指令，独立线程接收反馈 |
-| 南向 `southbound_transport/` | 面向 CM7，管理就绪、缓冲区、收发和停止 | 编译时选择 IPCS 或模拟实现，两者共用[五个操作](#southbound-p1) |
+| 北向 `northbound_transport/` | 面向 Orin NX，负责 ROS 2 收发、协议校验、指令分流和错误输出 | 执行器串行处理指令，独立接收线程校验并发布反馈 |
+| 南向 `southbound_transport/` | 面向 CM7，负责通道就绪、原始消息收发、缓冲区和停止 | 通过[五个操作](#southbound-p1)保留每条消息的字节及边界 |
 
-下行分类和上行校验共用 `wire.hpp`。北向节点没有速度缓存或反馈定时器。仅隔离测试中的模拟对端可主动产生底盘反馈。
+北向的 `wire.hpp` 定义业务协议，`frame_error.hpp` 输出坏帧。模拟对端位于北向测试目录，只有显式启用隔离模拟时才产生周期反馈。
 
 ```text
 controller_gateway/
@@ -41,24 +41,22 @@ controller_gateway/
 │   ├── CMakeLists.txt
 │   ├── include/controller_gateway/
 │   │   ├── run.hpp
-│   │   └── controller_gateway.hpp
+│   │   ├── controller_gateway.hpp
+│   │   ├── wire.hpp
+│   │   └── frame_error.hpp
 │   ├── src/
 │   │   ├── run.cpp
 │   │   └── controller_gateway.cpp
 │   └── test/
+│       ├── support/
+│       │   ├── simulated_transport.hpp
+│       │   └── simulated_transport.cpp
 │       ├── test_controller_gateway.cpp
 │       └── test_frame_codec.cpp
 └── southbound_transport/
     ├── README.md
     ├── CMakeLists.txt
-    ├── include/controller_gateway/
-    │   ├── southbound_transport.hpp
-    │   ├── simulated_transport.hpp
-    │   ├── wire.hpp
-    │   └── frame_error.hpp
-    ├── src/
-    │   ├── transport_factory.hpp
-    │   └── simulated_transport.cpp
+    ├── include/controller_gateway/southbound_transport.hpp
     └── ipcs/
         ├── CMakeLists.txt
         ├── include/controller_gateway/ipcs_transport.hpp
@@ -68,7 +66,7 @@ controller_gateway/
         └── stub_test/
 ```
 
-包根只保留一个 C++ 入口 `main.cpp`，调用 `controller::northbound::run(argc, argv)` 并返回退出码。`package.xml` 和 `CMakeLists.txt` 保留在包根供 colcon 与 BitBake 共用。整个目录只注册一个 ament 包，南北向模块不另建 ROS 包或节点。
+包根 `main.cpp` 将创建传输实现的函数传给 `controller::northbound::run`。北向节点与 `run` 只依赖南向抽象接口。包根的 `package.xml` 和 `CMakeLists.txt` 供 colcon 与 BitBake 共用，整个目录只注册一个 ament 包。
 
 [第 8.1 节](#p3-files)列出修改位置与各模块职责。
 
@@ -101,9 +99,9 @@ controller_gateway/
 
 ### 3.1 消息到达
 
-1. `on_command` 先检查 `layout` 和 `data.size()==11`，再完整复制到定长数组。校验失败时，`report_invalid` 在标准错误输出方向、实际长度和全部可读字节，包含中间和尾部的零值。例如 `Invalid command frame len=2 hex=7B 00`。
-2. `wire::classify_command` 对原始字节分类。只有通过校验的帧才进入 `filter`。保留的 `local` 分支处理后直接返回，当前所有有效帧走 `forward`。
-3. 同一次回调调用一次 `send(kind, frame)`。失败记录类别和状态。正常收发不逐帧打印，逐字节验收使用[第 8.4 节](#p3-checks)的采集记录。
+1. `on_command` 调用 `northbound::wire::classify_command` 检查实际长度和原始字节。布局异常或协议校验失败时，北向 `report_invalid` 向标准错误输出方向、长度和完整十六进制，包含中间和尾部的零值。例如 `Invalid command frame len=2 hex=7B 00`。
+2. 只有通过校验的指令才进入 `filter(data.front())`。保留的 `local` 分支处理后直接返回，当前所有有效帧走 `forward`。
+3. 同一次回调中调用一次 `send(data.data(), data.size())`，只传原始字节地址和长度，失败记录北向分类和状态。正常收发不逐帧打印，逐字节验收见[第 8.4 节](#p3-checks)。
 
 ### 3.2 识别顺序与有效性
 
@@ -120,7 +118,7 @@ controller_gateway/
 | 升降，第 202–216 行 | `[1]=05`，`[2]=00`，`[3..4]` 高度，`[5..8]` 全零 | `lift` |
 | 回充设置，第 413–426 行 | `[1]=01`，`[2]=A1/A0`，`[3..8]` 全零 | `recharge` |
 
-第 446 行回充取消后的第二条及第 492 行安全状态帧可与普通零速帧完全相同。逐条按字节识别，不能根据前一条推断来源。`AutoRecharge` 第 410 行直接接收 `Int8`，超出 0/1 时可能与其他操作码重叠，按实际字节匹配。
+第 446 行回充取消后的第二条及第 492 行安全状态帧可与普通零速帧完全相同。逐条按字节识别，不能根据前一条推断来源。`AutoRecharge` 的 `Int8` 值超出 0/1 时可能与其他操作码重叠。现有北向分类器将 `7B 01 00 …` 归入速度，[协议参考](../refs/up-down-frames.md)中的 `02/03/FF` 命令映射待确认。
 
 ## 4. WSL 模拟上行
 
@@ -245,14 +243,13 @@ ros2 topic hz /controller/out/feedback_frame
 
 <a id="southbound-p1"></a>
 
-## 7. P1 南向通信抽象接口（C++11）
+## 7. 南向通信抽象接口（C++11）
 
-上层持有 `std::shared_ptr<ISouthboundTransport>` 并调用五个操作。工厂按构建选项创建 `IpcsTransport` 或 `SimulatedTransport`。单元测试可以直接注入实现，IPCS 适配层另用 C 驱动替身测试。
+P3 修订沿用 P1 的五个操作，收发单位为一条有边界的原始消息。公共声明集中在 [southbound_transport.hpp](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/include/controller_gateway/southbound_transport.hpp)。调用方提供数据和长度，驱动资源由实现持有。
 
 ### 7.1 公共接口
 
 ```cpp
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -261,17 +258,10 @@ namespace controller {
 namespace southbound {
 
 using Timeout = std::chrono::milliseconds;
-enum class CommandKind { velocity, arm, rgb, lift, recharge, security };
-using CommandFrame = std::array<std::uint8_t, 11>;
-
-struct FeedbackFrame {
-    std::array<std::uint8_t, 24> bytes{};
-    std::size_t length = 0;
-};
 
 enum class Status {
-    ok, invalid_argument, invalid_state, not_ready, timeout, invalid_frame,
-    no_route, queue_full, no_buffer, submission_unknown, stopped, io_error
+    ok, invalid_argument, invalid_state, not_ready, timeout, message_too_large,
+    buffer_too_small, no_route, queue_full, no_buffer, submission_unknown, stopped, io_error
 };
 
 class ISouthboundTransport {
@@ -280,8 +270,10 @@ public:
 
     virtual Status open() noexcept = 0;
     virtual Status wait_ready(Timeout timeout) noexcept = 0;
-    virtual Status send(CommandKind kind, const CommandFrame& frame) noexcept = 0;
-    virtual Status receive(FeedbackFrame& out, Timeout timeout) noexcept = 0;
+    virtual Status send(const std::uint8_t* data, std::size_t length) noexcept = 0;
+
+    virtual Status receive(std::uint8_t* data, std::size_t capacity,
+                           std::size_t& length, Timeout timeout) noexcept = 0;
     virtual Status stop(Timeout timeout) noexcept = 0;
 };
 
@@ -294,6 +286,8 @@ public:
 以 IPCS 为例，具体类单独声明，驱动资源封装在私有的 `State` 中。模拟类按同样的签名实现五个操作。
 
 ```cpp
+#include "controller_gateway/southbound_transport.hpp"
+
 #include <memory>
 
 namespace controller {
@@ -306,8 +300,9 @@ public:
 
     Status open() noexcept override;
     Status wait_ready(Timeout timeout) noexcept override;
-    Status send(CommandKind kind, const CommandFrame& frame) noexcept override;
-    Status receive(FeedbackFrame& out, Timeout timeout) noexcept override;
+    Status send(const std::uint8_t* data, std::size_t length) noexcept override;
+    Status receive(std::uint8_t* data, std::size_t capacity,
+                   std::size_t& length, Timeout timeout) noexcept override;
     Status stop(Timeout timeout) noexcept override;
 
 private:
@@ -324,20 +319,20 @@ private:
 | 操作 | 参数与结果 |
 |---|---|
 | `open()` → `wait_ready(timeout)` | 初始化资源并等待对端就绪。等待单位为毫秒，0 表示立即检查，负值返回 `invalid_argument`。未就绪时收发返回 `not_ready` |
-| `send(kind, frame)` | 单一发送者按调用顺序提交。类型给出逻辑路由，原始 11 字节只借用到返回。立即尝试一次，成功表示本地提交。失败或结果未知均不自动重发 |
-| `receive(out, timeout)` | 一个消费者按接纳顺序取帧，可与发送并行。仅 `ok` 时更新 `out`。帧头与有效长度依次为底盘 `7B` / 24、测距 `FA` / 19、回充 `7C` / 8。只消费前 `length` 字节。无新帧返回 `timeout`，断流不重放。队满拒绝新帧并报告 `queue_full` |
+| `send(data, length)` | 单一发送者按调用顺序提交。输入只借用到返回，成功表示本地提交。失败或结果未知均不自动重发 |
+| `receive(data, capacity, length, timeout)` | 单一消费者可与发送并行。按接纳顺序读取一条消息，`ok` 时向调用方缓冲区写入恰好 `length` 字节。无新消息返回 `timeout` |
 | `stop(timeout)` | 停止接纳，唤醒等待者并使其返回 `stopped`。在途操作和回调退出后释放资源，成功后重复调用返回 `ok`。超时返回 `timeout` 并保留仍在使用的资源，可再次调用 |
 
-所有者在外部调用线程退出后销毁对象。若尚未调用 `stop` 或停止超时，实现类的析构函数负责等待内部回调退出并释放剩余资源。每项资源只释放一次。
+空指针、发送长度为零或接收容量为零返回 `invalid_argument`。IPCS 消息超过所选通道最大缓冲池的单槽容量时返回 `message_too_large`。接收目标过小时返回 `buffer_too_small`，把所需字节数写入 `length`，目标内容和队首保持原样，调用方可扩容后重取。其他接收失败均令 `length=0`。
 
-**帧边界**　按[第 3.2 节](#32-识别顺序与有效性)及[协议参考](../refs/up-down-frames.md)检查实际长度、头尾和 BCC。类型冲突或坏帧拒绝交付。保留机械臂第 11 字节、安全帧特殊尾、重复写入和停车后收臂的次序。现有分类器将 `7B 01 00 …` 归入速度，`02/03/FF` 的业务映射待确认。
+所有者在外部调用线程退出后销毁对象。若停止超时，析构函数等待内部回调退出并释放剩余资源。
 
 **替换检查**　相同调用方分别注入两种实现，核对下表。底层回调只向实现内部移交数据，公共接口不暴露 ROS 消息或驱动资源。
 
 | 核对项 | `IpcsTransport` | `SimulatedTransport` |
 |---|---|---|
-| 发送 | 把六种逻辑类型映射到已确认的路由，逐次提交原帧 | 逐次记录类型和全部字节，比对顺序与次数 |
-| 接收与停止 | 复制后按所有权归还缓冲区，等在途回调结束再释放 | 注入 24、19、8 字节反馈和断流，核对顺序、超时、停止唤醒 |
+| 发送 | 逐次提交原始消息 | 手动模式逐条提取，核对长度、字节和顺序 |
+| 接收与停止 | 复制后归还缓冲区，等在途回调结束再释放 | 注入任意字节，核对小缓冲区重取、超时和停止唤醒 |
 
 <a id="gateway-p3"></a>
 
@@ -349,12 +344,12 @@ private:
 
 | 位置 | 职责 |
 |---|---|
-| `main.cpp`、`northbound_transport/src/run.cpp` | 入口调用 `run`，工厂创建传输对象并注入节点。单线程 `spin` 返回后停止节点 |
-| 根目录与南北向 `CMakeLists.txt`、`southbound_transport/src/transport_factory.hpp` | 构建时二选一。实板节点只用 IPCS，不读模拟开关。启动失败返回非零 |
+| `main.cpp`、`northbound_transport/src/run.cpp` | 入口提供 `make_transport`。执行 `run` 时初始化 ROS，调用该函数取得传输对象并注入节点，单线程 `spin` 返回后停止节点 |
+| 包根与南北向 `CMakeLists.txt` | 构建时选择 IPCS 或模拟实现，实板节点只链接前者。启动失败返回非零 |
 | `northbound_transport/src/controller_gateway.cpp` | `open()` 成功后等就绪最多 3000 ms，再创建发布者、订阅者和接收线程。下行由 `on_command` 和 `filter` 负责，上行由 `receive_feedback` 负责 |
-| `southbound_transport/include/controller_gateway/{wire,frame_error}.hpp` | 共用指令分类、反馈校验、BCC 和坏帧输出，替代北向独立编解码器 |
-| `southbound_transport/ipcs/src/ipcs_transport.cpp` | 单一托管通道提交、接收回调、缓冲区归还和事件队列 |
-| `southbound_transport/src/simulated_transport.cpp` | WSL 注入、捕获以及可选的 50 Hz 底盘源 |
+| `northbound_transport/include/controller_gateway/{wire,frame_error}.hpp` | 指令分类、上下行协议校验及坏帧全量十六进制输出 |
+| `southbound_transport/ipcs/src/ipcs_transport.cpp` | 单一托管通道提交、回调复制与归还、原始消息队列 |
+| `northbound_transport/test/support/simulated_transport.cpp` | WSL 注入、捕获以及可选的 50 Hz 模拟底盘源 |
 
 ### 8.2 下行时序与路由
 
@@ -369,8 +364,8 @@ sequenceDiagram
     alt 无效
         N->>N: stderr 记录坏帧并返回
     else 有效
-        N->>N: filter 按 frame[0] 分流
-        N->>S: send(kind, 原始 11 字节)
+        N->>N: filter 按帧头分流
+        N->>S: send(data, 11)
         alt 本地提交成功
             S-)C: 同一托管通道发送
             S-->>N: ok
@@ -380,9 +375,9 @@ sequenceDiagram
     end
 ```
 
-`filter` 的 `switch (frame[0])` 当前仅有 `default`，统一返回 `forward`。将来有需本地处理的帧头时，新增分支处理后返回 `local`，避免二次转发。每种类型的完整判定见[第 3.2 节](#32-识别顺序与有效性)。
+`filter` 的 `switch (header)` 当前仅有 `default`，统一返回 `forward`。将来有需本地处理的帧头时，新增分支处理后返回 `local`，避免二次转发。每种类型的完整判定见[第 3.2 节](#32-识别顺序与有效性)。
 
-| 指令 | 帧头 | 逻辑类型 | 物理路由及保留内容 |
+| 指令 | 帧头 | 北向分类 | 物理路由及保留内容 |
 |---|---|---|---|
 | 速度 | `7B` | `velocity` | 共用通道，重复值和停车逐条提交 |
 | 机械臂 | `AA` | `arm` | 共用通道，含收臂及历史尾字节 |
@@ -399,25 +394,32 @@ sequenceDiagram
 sequenceDiagram
     participant C as CM7
     participant S as IPCS 托管回调
-    participant Q as 南向事件队列
-    participant N as 独立接收线程
+    participant Q as 南向原始消息队列
+    participant N as 北向接收线程
     participant O as Orin NX
-    C-)S: 一个托管缓冲区一帧
-    S->>S: 核对来源和长度，复制、校验并归还
-    S->>Q: 本次会话的有效帧或错误事件
-    N->>Q: receive(frame, 100 ms)
-    alt 有效帧
-        Q-->>N: ok 和自有副本
-        N->>N: valid_feedback 复核
-        N->>O: feedback_->publish 有效长度的原始字节
-    else 超时或坏帧
-        Q-->>N: timeout 或 invalid_frame
-        N->>N: 跳过本次发布，继续接收
+    C-)S: 一个托管缓冲区一条消息
+    S->>S: 核对来源和容量，按接纳顺序复制到预分配槽位
+    S->>Q: 归还缓冲区成功后标记可取
+    N->>Q: receive(data, capacity, length, 100 ms)
+    opt 目标容量不足
+        Q-->>N: buffer_too_small 和所需长度
+        N->>Q: 扩容后重取同一条消息
+    end
+    alt 成功取出
+        Q-->>N: ok 和实际长度
+        N->>N: 校验长度、帧头帧尾和 BCC
+        alt 合法反馈
+            N->>O: publish 原始 length 字节
+        else 坏帧
+            N->>N: stderr 打印完整十六进制，丢弃
+        end
+    else 超时
+        Q-->>N: timeout，继续接收
     end
 ```
 
-- 回调以驱动提供的可读长度为边界。坏帧在归还前向标准错误打印全部可读字节。描述符长度超过通道最大池容量时只报长度，避免越界读取。其他托管通道的缓冲区也须归还。归还失败使会话进入故障状态。
-- 接收队列容量为 64 个事件。队满拒绝新事件，报告 `queue_full` 后继续消费已接纳的事件。发布只取 `length` 字节。无新帧时静默，恢复输入后只发布新帧。若对端失去就绪状态，`not_ready` 会使接收线程报错退出，恢复需重启网关。
+- IPCS 按所选通道最大池的单槽容量预分配 64 个消息槽。回调只复制驱动保证可读的载荷。长度超出上限时跳过读取，消费该项时返回 `message_too_large`。队满拒绝新消息并报告 `queue_full`。这两种错误由北向记录后继续接收。未选中通道及队满时也须归还托管缓冲区，归还失败使会话进入故障状态。
+- 北向初始接收容量为 24 字节。容量不足时按返回的所需长度扩容重取，保证坏帧也能完整打印。只发布 `valid_feedback` 校验通过的 24、19、8 字节反馈。无输入时静默，恢复后只发布新帧。若对端失去就绪状态，`not_ready` 使接收线程报错退出，恢复需重启网关。
 - 停止时取消订阅，调用 `stop(3000 ms)` 清空待取事件并唤醒接收者。等待在途发送和回调退出后释放 IPCS。节点等待接收线程退出后再释放发布者。停止超时会记录错误，析构负责等待剩余清理完成。
 
 <a id="p3-checks"></a>
@@ -426,7 +428,8 @@ sequenceDiagram
 
 | 场景 | 输入及核对方式 |
 |---|---|
-| 下行顺序和字节 | 用 `northbound_transport/test/` 注入六类指令、重复帧、双写、机械臂不同尾字节和坏帧。逐次比对 `take_sent` 的类型与 11 字节。坏帧只见错误输出 |
+| 下行顺序和字节 | 用 `northbound_transport/test/` 注入六类指令、重复帧、双写、机械臂不同尾字节和坏帧。逐次比对 `take_sent` 的长度与全部 11 字节。坏帧只见错误输出 |
+| 协议与传输边界 | 注入超出初始接收容量且池内可容纳的原始消息，检查扩容重取时队首、长度及全部字节。北向输出完整坏帧，下一条合法反馈正常发布 |
 | 上行与停流 | 关闭周期源，用 `inject` 按序注入 24、19、8 字节样本及错误 BCC。只收到三个合法原帧。停流跨多个接收超时应零输出，再注入一帧仅新增一条 |
 | 退出尾帧 | 在 WSL 隔离域运行 `bash init.sh loop`。`tools/verify_loop.py` 的闭环模式将 ROS 下行与 `south.bin` 逐字节比对。最后两条依次为停车、收臂，网关随后退出 |
 | 实板待验 | 在匹配 BSP 与 CM7 上确认一个托管缓冲区一帧。逐帧比对 Orin、主控板和 CM7 收发记录，检查数量、顺序、尾字节和静默区间。无 CM7 输入时实板上行应为零 |

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <thread>
 
@@ -23,7 +24,7 @@ private:
   using Frame = std_msgs::msg::UInt8MultiArray;
   enum class Route { forward, local };
 
-  static Route filter(const southbound::CommandFrame & frame);
+  static Route filter(std::uint8_t header);
   void on_command(Frame::ConstSharedPtr message);
   void receive_feedback();
 

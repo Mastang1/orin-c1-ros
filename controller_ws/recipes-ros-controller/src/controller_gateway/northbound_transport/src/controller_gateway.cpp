@@ -2,11 +2,11 @@
 #include "controller_gateway/frame_error.hpp"
 #include "controller_gateway/wire.hpp"
 
-#include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace controller {
 namespace {
@@ -70,11 +70,11 @@ ControllerGateway::~ControllerGateway()
   stop();
 }
 
-ControllerGateway::Route ControllerGateway::filter(const southbound::CommandFrame & frame)
+ControllerGateway::Route ControllerGateway::filter(std::uint8_t header)
 {
   // 此处只对校验通过的南向报文按帧头分流。后续为需本地处理的 header
   // 增加 case，处理完返回 Route::local，避免同一帧再发给 CM7。
-  switch (frame[0]) {
+  switch (header) {
     default:
       return Route::forward;
   }
@@ -83,23 +83,16 @@ ControllerGateway::Route ControllerGateway::filter(const southbound::CommandFram
 void ControllerGateway::on_command(Frame::ConstSharedPtr message)
 {
   const auto & data = message->data;
-  southbound::CommandFrame frame;
+  const auto kind = northbound::wire::classify_command(data.data(), data.size());
   if (!message->layout.dim.empty() || message->layout.data_offset != 0 ||
-      data.size() != frame.size()) {
-    southbound::report_invalid("command", data.data(), data.size());
+      kind == northbound::wire::CommandKind::invalid) {
+    northbound::report_invalid("command", data.data(), data.size());
     return;
   }
-
-  std::copy(data.begin(), data.end(), frame.begin());
-  southbound::CommandKind kind;
-  if (!southbound::wire::classify_command(frame, kind)) {
-    southbound::report_invalid("command", data.data(), data.size());
+  if (filter(data.front()) == Route::local) {
     return;
   }
-  if (filter(frame) == Route::local) {
-    return;
-  }
-  const auto result = transport_->send(kind, frame);
+  const auto result = transport_->send(data.data(), data.size());
   if (result != Status::ok) {
     RCLCPP_ERROR(get_logger(), "Southbound send failed, kind=%d status=%d",
       static_cast<int>(kind), static_cast<int>(result));
@@ -109,37 +102,44 @@ void ControllerGateway::on_command(Frame::ConstSharedPtr message)
 void ControllerGateway::receive_feedback()
 {
   const auto context = get_node_base_interface()->get_context();
-  while (!stopping_ && rclcpp::ok(context)) {
-    southbound::FeedbackFrame frame;
-    const auto result = transport_->receive(frame, Timeout(100));
-    if (stopping_ || result == Status::stopped) {
-      break;
-    }
-    if (result == Status::timeout || result == Status::invalid_frame) {
-      // IPCS reports the full invalid payload before releasing its managed buffer.
-      continue;
-    }
-    if (result != Status::ok) {
-      RCLCPP_ERROR(get_logger(), "Southbound receive failed, status=%d", static_cast<int>(result));
-      if (result == Status::queue_full) {
+  try {
+    // Keep the complete input for diagnostics, including unexpected lengths.
+    std::vector<std::uint8_t> bytes(24);
+    Frame message;
+    while (!stopping_ && rclcpp::ok(context)) {
+      std::size_t length = 0;
+      const auto result = transport_->receive(bytes.data(), bytes.size(), length, Timeout(100));
+      if (stopping_ || result == Status::stopped) {
+        break;
+      }
+      if (result == Status::timeout) {
         continue;
       }
-      break;
-    }
-    if (!southbound::wire::valid_feedback(frame)) {
-      southbound::report_invalid("feedback", frame.bytes.data(),
-        std::min(frame.length, frame.bytes.size()));
-      continue;
-    }
-    try {
-      Frame message;
-      message.data.assign(frame.bytes.begin(), frame.bytes.begin() + frame.length);
-      feedback_->publish(message);
-    } catch (const std::exception & error) {
-      if (rclcpp::ok(context)) {
-        RCLCPP_ERROR(get_logger(), "Feedback publish failed: %s", error.what());
+      if (result == Status::buffer_too_small && length > bytes.size()) {
+        bytes.resize(length);
+        continue;  // The same message is still at the head of the queue.
       }
-      break;
+      if (result != Status::ok) {
+        RCLCPP_ERROR(get_logger(), "Southbound receive failed, status=%d", static_cast<int>(result));
+        if (result == Status::queue_full || result == Status::message_too_large) {
+          continue;
+        }
+        break;
+      }
+      if (length > bytes.size()) {
+        RCLCPP_ERROR(get_logger(), "Southbound returned an invalid length: %zu", length);
+        break;
+      }
+      if (!northbound::wire::valid_feedback(bytes.data(), length)) {
+        northbound::report_invalid("feedback", bytes.data(), length);
+        continue;
+      }
+      message.data.assign(bytes.begin(), bytes.begin() + length);
+      feedback_->publish(message);
+    }
+  } catch (const std::exception & error) {
+    if (rclcpp::ok(context)) {
+      RCLCPP_ERROR(get_logger(), "Feedback processing failed: %s", error.what());
     }
   }
 }
