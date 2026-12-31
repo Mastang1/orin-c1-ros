@@ -1,6 +1,6 @@
-#include "controller_gateway/run.hpp"
+#include "run.hpp"
 
-#include "controller_gateway/controller_gateway.hpp"
+#include "controller_gateway.hpp"
 
 #include <exception>
 #include <iostream>

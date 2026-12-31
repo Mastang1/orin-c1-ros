@@ -1,10 +1,10 @@
-#include "controller_gateway/run.hpp"
+#include "run.hpp"
 
 #include <cstdio>
 #include <memory>
 
 #ifdef CONTROLLER_BUILD_IPCS
-#include "controller_gateway/ipcs_transport.hpp"
+#include "ipcs_transport.hpp"
 #else
 #include <cstdlib>
 #include <cstring>

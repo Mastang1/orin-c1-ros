@@ -28,7 +28,7 @@ PACKAGECONFIG[ipcs] = "-DCONTROLLER_BUILD_IPCS=ON -DINSTANCE=${IPCS_INSTANCE} -D
 PACKAGE_ARCH = "${@bb.utils.contains('PACKAGECONFIG', 'ipcs', d.getVar('MACHINE_ARCH'), d.getVar('TUNE_PKGARCH'), d)}"
 PACKAGES =+ "${PN}-ipcs"
 FILES:${PN}-ipcs = "${ros_prefix}/lib/libcontroller_ipcs.so.*"
-FILES:${PN}-dev += "${ros_prefix}/lib/libcontroller_ipcs.so ${ros_prefix}/include/controller_gateway"
+FILES:${PN}-dev += "${ros_prefix}/lib/libcontroller_ipcs.so ${ros_prefix}/include/southbound_transport.hpp ${ros_prefix}/include/ipcs_transport.hpp"
 RDEPENDS:${PN}-ipcs += "ipc-shm"
 RDEPENDS:${PN} += "${@bb.utils.contains('PACKAGECONFIG', 'ipcs', 'ipc-shm', '', d)}"
 

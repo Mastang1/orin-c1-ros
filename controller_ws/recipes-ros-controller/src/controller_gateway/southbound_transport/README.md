@@ -2,12 +2,14 @@
 
 ## 通用字节接口
 
-北向代码只依赖 [ISouthboundTransport](include/controller_gateway/southbound_transport.hpp)。[入口](../main.cpp)选择 [IpcsTransport](ipcs/include/controller_gateway/ipcs_transport.hpp) 或[隔离测试实现](../northbound_transport/test/support/simulated_transport.cpp)，将构造函数传给北向。原始帧的长度、分类、BCC、分流和错误报文输出均由[北向](../northbound_transport/src/controller_gateway.cpp)负责。南向不读取业务字段。
+北向代码只依赖 [ISouthboundTransport](include/southbound_transport.hpp)。[入口](../main.cpp)选择 [IpcsTransport](ipcs/include/ipcs_transport.hpp) 或[隔离测试实现](../northbound_transport/test/support/simulated_transport.cpp)，将构造函数传给北向。原始帧的长度、分类、BCC、分流和错误报文输出均由[北向](../northbound_transport/src/controller_gateway.cpp)负责。南向不读取业务字段。
 
 1. `open()` 初始化，`wait_ready(timeout)` 等所选实例就绪。超时单位毫秒，0 表示立即检查。
 2. 单个发送者调用 `send(data, length)`，每次提交一条非空消息。数据只在调用期间借用。成功只表示本地提交，不自动重发。空指针、零长度返回 `invalid_argument`，超出通道最大池容量返回 `message_too_large`，申请失败返回 `no_buffer`。
 3. 单个接收者调用 `receive(data, capacity, length, timeout)`。成功后读取前 `length` 字节。容量不足时返回 `buffer_too_small` 和所需长度，目标不变，队首仍可读取。其他失败将 `length` 清零。空指针、零容量无效。
 4. `stop(timeout)` 唤醒接收者，等在途操作退出后释放驱动。超时可再次等待，析构时完成清理。
+
+安装开发包后，将编译器头文件搜索路径指向安装前缀下的 `include/`。使用 `#include <southbound_transport.hpp>` 引用接口，需要构造 IPCS 实现时使用 `#include <ipcs_transport.hpp>`。
 
 ## IPCS 实现
 

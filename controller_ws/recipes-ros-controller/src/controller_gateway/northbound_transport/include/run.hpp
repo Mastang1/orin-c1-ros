@@ -2,7 +2,7 @@
 
 #include <memory>
 
-#include "controller_gateway/southbound_transport.hpp"
+#include "southbound_transport.hpp"
 
 namespace controller::northbound {
 

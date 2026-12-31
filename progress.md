@@ -19,11 +19,20 @@
 - [x] 2026-12-31 已登记三个阶段。登记时仅有北向模拟闭环，尚未执行 P1。先设计可替换的接口和签名，审核后再开发 IPCS 实现，最后单独设计北向收发与南向分发。
 - [x] 2026-12-31 已将[串口业务帧协议](refs/up-down-frames.md)原样复制到 `refs/`，源文件与副本的 SHA-256 一致。[南向通信计划](plan.md#顶层南北向通信的业务帧)已明确上行反馈为北向、下行指令为南向。
 
+<a id="p3-headers"></a>
+
+### 2026-12-31 · P3 头文件目录调整
+
+- 按用户确认，将[北向](controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/include/)、[南向](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/include/)和 [IPCS](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/include/) 的 6 个头文件上移一层。同步引用、CMake 安装和 Yocto 开发包路径。与 `c0e858f` 对照，16 个 C++ 源文件及头文件除引用路径外内容一致。
+- WSL Ubuntu 22.04 x86_64、Humble。6 个头文件分别独立编译通过。`bash init.sh loop` 控制端汇总 26 项，0 失败。域 96 重映射及域 97 默认话题、厂家虚拟串口对照通过，19 条下行合计 209 字节逐字节一致，回放 4 条及退出尾帧通过。日志 `log/loop-8ugetjy5/` 和 `log/loop-23ywua0j/`。构建出现 WSL 时钟偏差警告。
+- 域 99 使用 IPCS 替身全新构建并暂存安装。安装目录直接包含 `southbound_transport.hpp` 和 `ipcs_transport.hpp`，内容与源码逐字节一致，路径与配方清单一致。独立 C++11 调用方编译、链接、257 字节发送及短缓冲重取通过。三类 ROS 反馈、错误帧全量输出与归还通过。Windows Orin 边界 8 项、WSL 独立 Stub 6 项及离线安装 4 项均通过。
+- 未编译嵌入式驱动。Yocto ARM64 构建和真实 CM7 收发仍待实板验证。P3 待审核。
+
 <a id="p3-review"></a>
 
 ### 2026-12-31 · P3 修订送审
 
-- 用户已确认用通用字节接口替换固定业务类型。保留 `open`、`wait_ready`、`stop`。南向[抽象接口](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/include/controller_gateway/southbound_transport.hpp)和 IPCS 实现仅收发原始消息。共享库升级为 `libcontroller_ipcs.so.2`，独立调用方需要重新编译链接。
+- 用户已确认用通用字节接口替换固定业务类型。保留 `open`、`wait_ready`、`stop`。南向[抽象接口](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/include/southbound_transport.hpp)和 IPCS 实现仅收发原始消息。共享库升级为 `libcontroller_ipcs.so.2`，独立调用方需要重新编译链接。
 - [北向节点](controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/controller_gateway.cpp)负责接收线程、ROS 2 处理、协议校验、坏帧全报文和 `filter`。容量不足时扩容重取。模拟底盘移到 `northbound_transport/test/support/`。`main.cpp` 提供实现选择。详见[调用约定](docs/CONTROLLER_DESIGN.md#southbound-p1)和[时序图](docs/CONTROLLER_DESIGN.md#gateway-p3)。
 - WSL Ubuntu 22.04 x86_64、Humble。控制端 `colcon test-result` 汇总 26 项，0 错误、失败或跳过。域 96 运行 `bash init.sh loop`，域 97 运行默认话题及原厂虚拟串口对照，厂家 19 次写入、ROS 下行与南向提交共 209 字节逐字节相同。断流回放 4 次、退出尾帧及顺序通过。日志 `log/loop-fcz86kgl/`、`log/loop-4t3pkf9w/`。构建有 WSL 时钟偏差提示。
 - 域 99 用脚本化 C 替身通过 EB 回调注入 25 字节异常消息、三类有效反馈和错误 BCC。北向完整打印两条上行坏帧，ROS 仅收到 24、19、8 字节合法反馈，各缓冲区归还一次。另用独立 C++11 调用方链接暂存安装的共享库，发送 257 字节，1 字节容量重取 25 字节消息通过。
@@ -41,7 +50,7 @@
 
 ### 2026-12-31 · P2 IPCS 实现送审
 
-- P1 已获通过。用户确认六类指令和三类反馈共用 `INSTANCE` / `CHANNEL`，默认 `1/1`。[接口](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/include/controller_gateway/southbound_transport.hpp)、[实现](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/src/ipcs_transport.cpp)、[测试](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/test/test_ipcs_transport.cpp)和[构建说明](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)已交付。P2 送审时北向仍独立模拟。用户已于 2026-12-31 审核通过。
+- P1 已获通过。用户确认六类指令和三类反馈共用 `INSTANCE` / `CHANNEL`，默认 `1/1`。[接口](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/include/southbound_transport.hpp)、[实现](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/src/ipcs_transport.cpp)、[测试](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/test/test_ipcs_transport.cpp)和[构建说明](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)已交付。P2 送审时北向仍独立模拟。用户已于 2026-12-31 审核通过。
 - WSL Ubuntu 22.04 x86_64，G++ 11.4.0，C++11。默认通道与覆盖值 `0/1` 各通过 12 项南向测试。后者用替身链接并暂存安装共享库，独立调用者核对 11 字节提交、同步回调归还和关闭。另测拒绝 `1/0`、`1/4`，初始化失败隔离。默认通道经 ASan、UBSan 随机顺序重复 30 轮通过。
 - `bash init.sh loop` 在本机域 93 通过，控制端汇总 21 项、0 失败。正常写入 19 次、回放 4 次及退出尾帧通过，记录在 `log/loop-7ksqezbg/`。23 条记录与三类上行样本另经新校验器核对。构建出现 WSL 时钟偏差提示。独立 Stub 6 项和离线安装 4 项回归通过，模拟节点未链接南向库。
 - BitBake 2.8 离线解析默认、启用 IPCS 和独立测试配方，并用占位输入验证模块目录提取与文件准备。真实 IPCS 驱动、Yocto ARM64 构建、UIO 模块和 CM7 双向收发待板端验证。需核对一个托管缓冲区一帧、对端池容量及双方内存和中断设置。

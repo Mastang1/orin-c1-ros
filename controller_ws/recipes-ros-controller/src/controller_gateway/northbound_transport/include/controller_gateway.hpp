@@ -8,7 +8,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/u_int8_multi_array.hpp>
 
-#include "controller_gateway/southbound_transport.hpp"
+#include "southbound_transport.hpp"
 
 namespace controller {
 

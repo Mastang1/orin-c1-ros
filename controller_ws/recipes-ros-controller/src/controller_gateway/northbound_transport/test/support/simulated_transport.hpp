@@ -1,6 +1,6 @@
 #pragma once
 
-#include "controller_gateway/southbound_transport.hpp"
+#include "southbound_transport.hpp"
 
 #include <condition_variable>
 #include <cstdio>

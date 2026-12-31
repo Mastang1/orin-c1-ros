@@ -1,6 +1,6 @@
-#include "controller_gateway/controller_gateway.hpp"
-#include "controller_gateway/frame_error.hpp"
-#include "controller_gateway/wire.hpp"
+#include "controller_gateway.hpp"
+#include "frame_error.hpp"
+#include "wire.hpp"
 
 #include <cstdlib>
 #include <stdexcept>

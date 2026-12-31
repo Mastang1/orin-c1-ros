@@ -1,4 +1,4 @@
-#include "controller_gateway/ipcs_transport.hpp"
+#include "ipcs_transport.hpp"
 
 extern "C" {
 #include <ipc-shm.h>

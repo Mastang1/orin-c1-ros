@@ -20,12 +20,15 @@ meta-test/
         ├── main.cpp
         ├── northbound_transport/
         │   ├── CMakeLists.txt
-        │   ├── include/controller_gateway/
+        │   ├── include/
         │   ├── src/
         │   └── test/
         └── southbound_transport/
+            ├── CMakeLists.txt
             ├── README.md
+            ├── include/southbound_transport.hpp
             └── ipcs/
+                ├── include/ipcs_transport.hpp
                 ├── config/output/
                 └── stub_test/
 ```

@@ -39,7 +39,7 @@ controller_gateway/
 ├── package.xml
 ├── northbound_transport/
 │   ├── CMakeLists.txt
-│   ├── include/controller_gateway/
+│   ├── include/
 │   │   ├── run.hpp
 │   │   ├── controller_gateway.hpp
 │   │   ├── wire.hpp
@@ -56,10 +56,10 @@ controller_gateway/
 └── southbound_transport/
     ├── README.md
     ├── CMakeLists.txt
-    ├── include/controller_gateway/southbound_transport.hpp
+    ├── include/southbound_transport.hpp
     └── ipcs/
         ├── CMakeLists.txt
-        ├── include/controller_gateway/ipcs_transport.hpp
+        ├── include/ipcs_transport.hpp
         ├── src/
         ├── test/
         ├── config/
@@ -245,7 +245,7 @@ ros2 topic hz /controller/out/feedback_frame
 
 ## 7. 南向通信抽象接口（C++11）
 
-P3 修订沿用 P1 的五个操作，收发单位为一条有边界的原始消息。公共声明集中在 [southbound_transport.hpp](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/include/controller_gateway/southbound_transport.hpp)。调用方提供数据和长度，驱动资源由实现持有。
+P3 修订沿用 P1 的五个操作，收发单位为一条有边界的原始消息。公共声明集中在 [southbound_transport.hpp](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/include/southbound_transport.hpp)。调用方提供数据和长度，驱动资源由实现持有。
 
 ### 7.1 公共接口
 
@@ -286,7 +286,7 @@ public:
 以 IPCS 为例，具体类单独声明，驱动资源封装在私有的 `State` 中。模拟类按同样的签名实现五个操作。
 
 ```cpp
-#include "controller_gateway/southbound_transport.hpp"
+#include "southbound_transport.hpp"
 
 #include <memory>
 
@@ -347,7 +347,7 @@ private:
 | `main.cpp`、`northbound_transport/src/run.cpp` | 入口提供 `make_transport`。执行 `run` 时初始化 ROS，调用该函数取得传输对象并注入节点，单线程 `spin` 返回后停止节点 |
 | 包根与南北向 `CMakeLists.txt` | 构建时选择 IPCS 或模拟实现，实板节点只链接前者。启动失败返回非零 |
 | `northbound_transport/src/controller_gateway.cpp` | `open()` 成功后等就绪最多 3000 ms，再创建发布者、订阅者和接收线程。下行由 `on_command` 和 `filter` 负责，上行由 `receive_feedback` 负责 |
-| `northbound_transport/include/controller_gateway/{wire,frame_error}.hpp` | 指令分类、上下行协议校验及坏帧全量十六进制输出 |
+| `northbound_transport/include/{wire,frame_error}.hpp` | 指令分类、上下行协议校验及坏帧全量十六进制输出 |
 | `southbound_transport/ipcs/src/ipcs_transport.cpp` | 单一托管通道提交、回调复制与归还、原始消息队列 |
 | `northbound_transport/test/support/simulated_transport.cpp` | WSL 注入、捕获以及可选的 50 Hz 模拟底盘源 |
 

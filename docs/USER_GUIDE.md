@@ -49,7 +49,7 @@ Orin 保留原车业务、写入时机和逐字节读取流程。控制端通过
 | Orin 改动核对 | [开发更新对比](ORIN_DEVELOPMENT_DIFF.md)提供彩色目录树、逐行差异和收发样例。核对实际驱动时，先查包前缀，再看启动日志中的 `(no UART)` |
 | IPCS 驱动参考（本地可选） | `src/ipcs_new/`，入口见[文件地图](../AGENTS.md#文件地图)。现有源码包和离线安装包不含此目录 |
 | 主控板入口 | [main.cpp](../controller_ws/recipes-ros-controller/src/controller_gateway/main.cpp) 调用北向 [run.cpp](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/run.cpp)，初始化 ROS 2 并运行节点 |
-| 北向通信 | [northbound_transport/src/](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/) 下的 `controller_gateway.cpp` 负责 ROS 2 收发、下行分流和接收线程。`include/controller_gateway/` 下的 `wire.hpp` 校验双向报文，`frame_error.hpp` 打印坏帧。模拟实现在 `test/support/` |
+| 北向通信 | [northbound_transport/src/](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/) 下的 `controller_gateway.cpp` 负责 ROS 2 收发、下行分流和接收线程。`include/` 下的 `wire.hpp` 校验双向报文，`frame_error.hpp` 打印坏帧。模拟实现在 `test/support/` |
 | 南向通信 | [southbound_transport/](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 提供 C++11 通用字节接口、IPCS 实现及独立通道测试。见[南北向分层](CONTROLLER_DESIGN.md#gateway-layout) |
 | 开发约束 | `docs/REQUIREMENTS.md`、`AGENTS.md`、`docs/ORIN_DESIGN.md` 第 2、3 节 |
 | 设计与样例 | `docs/CONTROLLER_DESIGN.md` 第 3、4 节，`docs/verification.md` 中的对照方法 |
@@ -341,13 +341,14 @@ meta-test/
         ├── main.cpp
         ├── northbound_transport/
         │   ├── CMakeLists.txt
-        │   ├── include/controller_gateway/
+        │   ├── include/
         │   ├── src/
         │   └── test/
         └── southbound_transport/
             ├── CMakeLists.txt、README.md
-            ├── include/controller_gateway/
+            ├── include/
             └── ipcs/
+                ├── include/ipcs_transport.hpp
                 ├── config/output/
                 └── stub_test/
 ```
@@ -484,6 +485,8 @@ export R680A_FRAME_RX=/wheeltec/frame_rx
 ```
 
 ## 更新记录
+
+- 2026-12-31　北向、南向和 IPCS 的头文件均直接放在各自的 `include/`。外部调用方改用 `#include <southbound_transport.hpp>` 和 `#include <ipcs_transport.hpp>`，包含路径指向安装前缀下的 `include/`。重新构建控制端和调用方，节点启动、验收和卸载命令不变。
 
 - 2026-12-31　P3 修订后，协议校验、坏帧日志和模拟实现归入北向目录，南向只传原始字节。重新构建控制端，启动、验收及卸载命令保持不变。
 

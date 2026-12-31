@@ -13,7 +13,7 @@
 #include <rclcpp/rclcpp.hpp>
 #include <std_msgs/msg/u_int8_multi_array.hpp>
 
-#include "controller_gateway/controller_gateway.hpp"
+#include "controller_gateway.hpp"
 #include "simulated_transport.hpp"
 
 namespace controller {

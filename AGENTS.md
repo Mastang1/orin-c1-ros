@@ -56,7 +56,7 @@ bash init.sh loop
 |---|---|
 | Orin 串口替换与边界检查 | `orin_ws/src/turn_on_wheeltec_robot/src/{wheeltec_robot.cpp,ros_frame_port.cpp}`、`tools/check_orin.py` |
 | 控制端入口 | `controller_ws/recipes-ros-controller/src/controller_gateway/` 包根的 `main.cpp` 调用 `northbound_transport/src/run.cpp`。包根只保留这一个 C++ 源文件及构建所需的 `CMakeLists.txt`、`package.xml` |
-| 北向 ROS 2 | 包内 `northbound_transport/`。`src/controller_gateway.cpp` 负责 `on_command`、`filter`、`receive_feedback` 和 `stop`。北向头文件和测试见 `include/controller_gateway/` 和 `test/`，协议校验和坏帧输出见北向 `include/controller_gateway/{wire,frame_error}.hpp` |
+| 北向 ROS 2 | 包内 `northbound_transport/`。`src/controller_gateway.cpp` 负责 `on_command`、`filter`、`receive_feedback` 和 `stop`。北向头文件和测试见 `include/` 和 `test/`，协议校验和坏帧输出见北向 `include/{wire,frame_error}.hpp` |
 | 南向 CM7 | 包内 `southbound_transport/README.md`。独立 C++11 测试位于 `ipcs/stub_test/`，WSL 用 `python3 tools/test_ipcs_stub.py -v` 验收本地替身。包入口按构建选项向北向注入 IPCS 或独立测试实现。见[南北向集成](docs/CONTROLLER_DESIGN.md#gateway-p3)。跨端回归用 `tools/verify_loop.py` |
 | 内网构建和离线交付 | `controller_ws/recipes-ros-controller/controller_gateway/controller-gateway_0.1.0.bb` 与同目录 `files/offline/` |
 | IPCS 范围与审核 | [阶段状态与停止条件](plan.md) · [需求 IPCS-01](docs/REQUIREMENTS.md#ipcs-01) · [技术约束](docs/CONTROLLER_DESIGN.md#ipcs-plan) |

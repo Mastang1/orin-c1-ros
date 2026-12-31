@@ -1,5 +1,5 @@
 #include "simulated_transport.hpp"
-#include "controller_gateway/wire.hpp"
+#include "wire.hpp"
 
 #include <algorithm>
 #include <stdexcept>
