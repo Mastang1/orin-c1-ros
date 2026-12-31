@@ -12,6 +12,7 @@
 
 [需求](docs/REQUIREMENTS.md#ipcs-01) · [接入计划与验收](docs/CONTROLLER_DESIGN.md#ipcs-plan) · [本地文件地图](AGENTS.md#文件地图)
 
+- [x] 按[南北向分层](docs/CONTROLLER_DESIGN.md#gateway-layout)整理控制端。北向负责 ROS 2 收发，南向预留给 CM7 驱动。包根仅 `main.cpp` 一个 C++ 入口。
 - [x] 登记 `src/ipcs_new/` 独立源码目录，核对用户态驱动 API 与示例。当前 `controller_gateway` 仍在模拟运行。
 - [ ] 与 BSP、CM7 端核对通道、内存布局和实际报文映射，确定库与模块的交付方式。
 - [ ] 实现控制端 IPCS 生命周期和下行分发，覆盖六类指令、重复帧和退出尾帧。
@@ -24,6 +25,8 @@ Git 操作只在 Windows PowerShell 中用 Git for Windows 执行。共享仓库
 
 ## 已验证
 
+- 2026-12-31，南北向重构后在 WSL Humble 单独构建安装 `controller_gateway`，`colcon test-result` 汇总 8 项通过。使用已有 Orin 安装在本机域 81 验证默认话题，正常 19 次写入、断流回放 4 次写入和退出尾帧均通过。记录在 `log/loop-7ypqazy_/`。离线安装与回退等 4 项测试通过。
+- 2026-12-31，BitBake 2.8.1 离线解包后逐字节核对 13 个包文件和 6 个离线工具文件。使用解包源码在 WSL x86_64 关闭测试全新构建，暂存安装的节点与 ament 索引检查通过。内网 ARM64 交叉构建和实板 IPCS 收发待验证。
 - 2026-12-31，核对 `c939bf0..0e1cbb7`，`orin_ws/` 和 `controller_ws/` 均无差异。`src/ipcs_new/` 未纳入父仓库。Windows 和 WSL 均通过离线检查和 7 项 Orin 边界测试。本轮未重跑双端闭环或实板测试。下一步与 BSP、CM7 端确认 IPCS 通道及报文映射。
 - 2026-12-30，[板端 README](controller_ws/recipes-ros-controller/controller_gateway/files/offline/README.md) 和手册已同步单串口测试步骤。README 命令通过 shell 语法检查，未重新打包。
 - 2026-12-30，复现 Windows Git 从子树归档时默认转成 CRLF。用 `git -c core.autocrlf=false archive` 导出的内网包共 17 个文件，逐个与工作区字节一致，两个安装管理脚本均有执行位。

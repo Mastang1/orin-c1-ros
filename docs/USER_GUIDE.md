@@ -44,7 +44,9 @@ bash init.sh loop
 | Orin 适配器 | `orin_ws/src/turn_on_wheeltec_robot/src/ros_frame_port.cpp`。原业务在同目录 `wheeltec_robot.cpp` |
 | Orin 改动核对 | [开发更新对比](ORIN_DEVELOPMENT_DIFF.md)提供彩色目录树、逐行差异和收发样例。核对实际驱动时，先查包前缀，再看启动日志中的 `(no UART)` |
 | IPCS 驱动参考（本地可选） | `src/ipcs_new/`，入口见[文件地图](../AGENTS.md#文件地图)。现有源码包和离线安装包不含此目录 |
-| 主控板入口与协议 | `controller_ws/recipes-ros-controller/src/controller_gateway/src/` 下的 `main.cpp`、`controller_gateway.cpp` 和 `frame_codec.cpp` |
+| 主控板入口 | [main.cpp](../controller_ws/recipes-ros-controller/src/controller_gateway/main.cpp) 调用北向 [run.cpp](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/run.cpp)，初始化 ROS 2 并运行节点 |
+| 北向通信 | [northbound_transport/src/](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/) 下的 `controller_gateway.cpp` 负责 ROS 2 收发，`frame_codec.cpp` 负责帧分类和模拟编码 |
+| 南向通信 | [southbound_transport/](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 预留给 CM7 驱动，当前不编译。见[南北向分层](CONTROLLER_DESIGN.md#gateway-layout) |
 | 开发约束 | `docs/REQUIREMENTS.md`、`AGENTS.md`、`docs/ORIN_DESIGN.md` 第 2、3 节 |
 | 设计与样例 | `docs/CONTROLLER_DESIGN.md` 第 3、4 节，`docs/verification.md` 中的对照方法 |
 | 使用与状态 | `docs/USER_GUIDE.md`、`docs/INDEX.md`、`docs/references.md`、`progress.md`、`features.json` |
@@ -97,6 +99,8 @@ realpath -e controller_ws/recipes-ros-controller/src
 已经执行 `bash init.sh loop` 的读者可跳到第 4 步。仅修改一端时也可以只重建该端。每端使用独立的新终端。
 
 **主控板**
+
+只需在 `controller_ws/` 构建一次，`colcon list --names-only` 应只列出 `controller_gateway`。保留整个包目录，包括根目录的 `main.cpp`、`CMakeLists.txt`、`package.xml` 和两个传输子目录。北向代码由包根 CMake 自动编译。此轮调整无需重编 Orin。
 
 从旧版布局升级时，若 `build/controller_gateway/CMakeCache.txt` 还指向旧路径，先将本端旧构建目录移到仓库的 `.wsl/` 下单独归档。本机已归档到 `.wsl/controller-build-a61c543/`。使用新路径构建，勿再创建平行的旧源码目录。
 
@@ -212,7 +216,7 @@ ros2 topic pub --once /controller/in/command_frame std_msgs/msg/UInt8MultiArray 
 ros2 topic pub --once /controller/in/command_frame std_msgs/msg/UInt8MultiArray '{data: [123,0,0,0,0,0,0,0,0,123,125]}'
 ```
 
-终端 A 的 [ControllerGateway::on_command](../controller_ws/recipes-ros-controller/src/controller_gateway/src/controller_gateway.cpp#L123) 每次打印一行完整十六进制数据和一行识别结果。应先看到 `vx_raw=250`，再看到 `vx_raw=0`。按 Ctrl+C 退出。双端联调时由 Orin 独占下行，请勿再直接向该话题发帧。
+终端 A 的 [ControllerGateway::on_command](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/controller_gateway.cpp#L123) 每次打印一行完整十六进制数据和一行识别结果。应先看到 `vx_raw=250`，再看到 `vx_raw=0`。按 Ctrl+C 退出。双端联调时由 Orin 独占下行，请勿再直接向该话题发帧。
 
 ### 5. 只重跑自动验收
 
@@ -304,9 +308,14 @@ meta-test/
     └── src/controller_gateway/
         ├── CMakeLists.txt
         ├── package.xml
-        ├── include/
-        ├── src/
-        └── test/
+        ├── main.cpp
+        ├── northbound_transport/
+        │   ├── CMakeLists.txt
+        │   ├── include/controller_gateway/
+        │   ├── src/
+        │   └── test/
+        └── southbound_transport/
+            └── README.md
 ```
 
 [配方](../controller_ws/recipes-ros-controller/controller_gateway/controller-gateway_0.1.0.bb) 从 `${THISDIR}/../src` 找到 ROS 源码，从 `files/offline/` 取打包文件。清理旧版专用的 `controller_ws/` 匹配项并避免两份配方同时生效。若 `layer.conf` 已匹配 `${LAYERDIR}/recipes-*/*/*.bb` 则无需改动。仅在未覆盖时追加以下配置。
@@ -442,6 +451,7 @@ export R680A_FRAME_RX=/wheeltec/frame_rx
 
 ## 更新记录
 
+- 2026-12-31　主控板按南北向分目录。原 `src/main.cpp` 的 ROS 2 生命周期移入 `northbound_transport/src/run.cpp`。沿用原包名、安装路径、运行命令和话题。更新内网源码时按[主控板 Yocto 部署步骤](#主控板用-yocto-scarthgap-交叉构建)完整导入，再用原配方构建。
 - 2026-12-31　已补充 IPCS 文件地图、接入计划和本机编译限制（`2c0fb66`、`0e1cbb7`）。两个 ROS 2 工程与 `c939bf0` 一致，无需重新构建或部署。启动时看到 `Simulation only` 表示仍在使用模拟反馈。
 - 2026-12-30　新增 IPCS 驱动参考路径、实板分发及上行计划。当前模拟包无需重新部署。
 - 2026-12-30　精简板端 README，补充单串口后台运行、反馈测速和停止步骤。已有安装可直接使用。

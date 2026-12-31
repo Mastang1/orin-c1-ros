@@ -19,6 +19,8 @@
 
 ## 板间传输
 
+主控板按对端划分[南北向传输](CONTROLLER_DESIGN.md#gateway-layout)。`northbound_transport/` 管理对 Orin 的 ROS 2 通信，`southbound_transport/` 预留给对 CM7 的 IPCS 等驱动。双方均可收发。保持单包交付，包根唯一 C++ 源文件为 `main.cpp`。
+
 控制器工作区为 `controller_ws/`，控制器 ROS 2 包与节点名均为 `controller_gateway`，程序名为 `controller_gateway_node`。Orin 继续作为独立 overlay 使用。板间只使用两个 ROS 2 应用话题。保留原车业务话题。ROS 2 系统话题不计入这两个通道。
 
 | 方向 | 必须保持的行为 |

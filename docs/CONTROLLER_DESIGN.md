@@ -2,9 +2,9 @@
 
 **命名约定**　控制板 Linux ROS 2 工程使用 `controller_ws`。包与节点名为 `controller_gateway`，主类为 `controller::ControllerGateway`。话题中的 `in` 和 `out` 以该控制器为参照。节点日志中的 RX 表示收到下行，TX 表示发出上行。
 
-**交付状态**　2026-12-30 主控板独立包和 6 个 GoogleTest 用例已在 WSL Humble 编译运行，两个进程通过闭环对照。主控板目标硬件尚未实测。
+**交付状态**　2026-12-31 南北向目录调整后，主控板独立包和 6 个 GoogleTest 用例已在 WSL Humble 编译运行，使用已有 Orin 安装通过双进程模拟闭环。主控板目标硬件尚未实测。
 
-**实现索引**　`src/controller_gateway.cpp` 第 123 行接收，第 135 行周期反馈。`src/frame_codec.cpp` 第 33 行识别指令，第 80 行编码底盘反馈。路径相对于 `controller_ws/recipes-ros-controller/src/controller_gateway/`。
+**实现索引**　`northbound_transport/src/controller_gateway.cpp` 第 123 行接收，第 135 行周期反馈。`northbound_transport/src/frame_codec.cpp` 第 33 行识别指令，第 80 行编码底盘反馈。路径相对于 `controller_ws/recipes-ros-controller/src/controller_gateway/`。
 
 **当前模拟实现**　按到达顺序接收并打印全部指令字节，提取合规速度作为模拟状态，按固定周期发出底盘反馈。机械臂等指令仅在本地记录收到。实际位置积分、原业务发布都留在 Orin。
 
@@ -26,17 +26,53 @@
 
 ## 2. 工程和 ROS 2 接口
 
-仓库路径为 `controller_ws/recipes-ros-controller/src/controller_gateway/`。不放入受保护的 `orin_ws/src/`，不得依赖另一端的工作区。下表均为该新包内的相对路径。
+<a id="gateway-layout"></a>
 
-| 新建文件 | 应实现的内容 |
+### 2.1 南北向分层
+
+包根为 `controller_ws/recipes-ros-controller/src/controller_gateway/`。南北向标识通信对端，两侧都能收发。上下行标识报文在整车中的传递方向。
+
+| 通信侧 | 对端与职责 | 当前状态 |
+|---|---|---|
+| 北向 `northbound_transport/` | 面向 Orin NX，通过 ROS 2 订阅指令、发布反馈。维护消息布局、话题、QoS 和执行器生命周期 | 已实现，包含现有帧校验和模拟反馈 |
+| 南向 `southbound_transport/` | 面向 CM7，按链路管理初始化、缓冲区、双向收发和释放。IPCS 适配放在 `ipcs/` 子目录 | 已预留目录，尚未启用驱动 |
+
+当前模拟路径由两个回调共享 `velocity_`。北向收到有效速度帧后更新该值，定时器默认每 20 ms 读取一次并发布反馈。其他指令只记录日志，收帧不会额外触发回包。南向接入后，实板的上行数据改由 CM7 提供，详见[第 6 节](#ipcs-plan)。
+
+```text
+controller_gateway/
+├── main.cpp
+├── CMakeLists.txt
+├── package.xml
+├── northbound_transport/
+│   ├── CMakeLists.txt
+│   ├── include/controller_gateway/
+│   │   ├── run.hpp
+│   │   ├── controller_gateway.hpp
+│   │   └── frame_codec.hpp
+│   ├── src/
+│   │   ├── run.cpp
+│   │   ├── controller_gateway.cpp
+│   │   └── frame_codec.cpp
+│   └── test/
+│       ├── test_controller_gateway.cpp
+│       └── test_frame_codec.cpp
+└── southbound_transport/
+    └── README.md
+```
+
+包根只保留一个 C++ 入口 `main.cpp`，调用 `controller::northbound::run(argc, argv)` 并返回退出码。`package.xml` 和 `CMakeLists.txt` 保留在包根供 colcon 与 BitBake 共用。整个目录只注册一个 ament 包，南北向模块不另建 ROS 包或节点。
+
+| 文件（北向目录内） | 职责 |
 |---|---|
-| `package.xml` | 包名 `controller_gateway`，`ament_cmake` 构建类型，声明 `rclcpp`、`rcl_interfaces`、`std_msgs` 和测试依赖 `ament_cmake_gtest` |
-| `CMakeLists.txt` | 生成 `controller_gateway_node`，使用 C++17，显式列源文件、包含目录和依赖。安装到 `lib/controller_gateway`，调用 `ament_package()` |
-| `include/controller_gateway/controller_gateway.hpp` | `ControllerGateway` 的订阅、发布、定时器、三项速度、帧计数和日志接口 |
-| `src/main.cpp` | `rclcpp::init`，构造节点，单线程 `spin`，有序停止和 `shutdown`。配置错误以非零退出 |
-| `src/controller_gateway.cpp` | 创建通道、参数检查、`on_command`、`on_feedback_timer`、`print_frame`、`log_result`、`stop` |
-| `include/controller_gateway/frame_codec.hpp`、`src/frame_codec.cpp` | 无 ROS 依赖的 `xor_bcc`、大端读写、`classify_command` 和 `encode_feedback`，不导入 Orin 业务代码 |
-| `test/test_frame_codec.cpp`、`test/test_controller_gateway.cpp` | 字节向量、非法输入、速度更新、双写顺序、周期与停止测试。只在 `BUILD_TESTING` 打开时构建 |
+| `include/controller_gateway/run.hpp`、`src/run.cpp` | 初始化 ROS 2、创建节点、单线程 `spin`、停止与释放。配置错误返回非零值 |
+| `include/controller_gateway/controller_gateway.hpp`、`src/controller_gateway.cpp` | 订阅、发布、模拟定时器、日志和停止。回调分别是 `on_command` 与 `on_feedback_timer` |
+| `include/controller_gateway/frame_codec.hpp`、`src/frame_codec.cpp` | 纯 C++ 原始帧分类、BCC、大端读写和模拟反馈编码 |
+| `test/test_frame_codec.cpp`、`test/test_controller_gateway.cpp` | 帧向量、非法输入、速度更新、周期和停止测试 |
+
+### 2.2 构建与话题
+
+包根查找 `ament_cmake`、`rclcpp`、`rcl_interfaces` 和 `std_msgs`，使链接可执行程序时能解析依赖目标。`add_subdirectory(northbound_transport)` 构建 C++17 静态库 `frame_codec` 和 `northbound_transport`，测试仅在 `BUILD_TESTING` 开启时注册。包根构建脚本只安装节点 `lib/controller_gateway/controller_gateway_node` 及 ament 包元数据。当前构建不编译南向目录，不引用本机 `src/ipcs_new/`。
 
 安装包只需要本端工程及已声明依赖。不编译车辆驱动、`serial`、`stepper_arm` 或自定义消息包。开发时控制端限定 `--base-paths recipes-ros-controller/src`，Orin 限定 `--base-paths src`，交付时两块板各自只含本端源码，直接执行 `colcon build`。
 
@@ -51,7 +87,7 @@
 - 两端请求相同的 `rclcpp::QoS(rclcpp::KeepAll()).reliable().durability_volatile()`。每个方向只允许一个数据源。发现前的消息不回放，不在应用层重发。DDS 资源和阻塞时间受中间件限制，持续积压时必须记录故障，不能宣称绝对无丢包。
 - 默认无需配置。若需换名，启动前在两端使用相同的环境变量 `R680A_FRAME_TX`、`R680A_FRAME_RX`，值须为两个不同的合法绝对话题名。测试先确认匹配，再给业务输入。模拟上行默认 50 Hz，下行没有发送定时器。
 
-### 2.1 内网部署
+### 2.3 内网部署
 
 `controller_ws/recipes-ros-controller/` 整个目录可解压到 `meta-test/`。[配方](../controller_ws/recipes-ros-controller/controller_gateway/controller-gateway_0.1.0.bb) 在 `controller_gateway/` 内用 `${THISDIR}/../src:` 查找 ROS 包。构建和板端安装共用同一份源码，无需改 CMake。保留标准 `ros_ament_cmake` 的包和镜像安装路径。
 
@@ -191,8 +227,8 @@ ros2 topic hz /controller/out/feedback_frame
 对应[需求 IPCS-01](REQUIREMENTS.md#ipcs-01)。现有第 1 至 5 节描述模拟基线。改造范围限于主控板，保留 Orin 上层逻辑、ROS 帧格式和收发时机。
 
 ```text
-Orin → /controller/in/command_frame → on_command → IPCS 分发 → CM7
-Orin ← /controller/out/feedback_frame ← 真实报文接收与校验 ← IPCS ← CM7
+下行  Orin → 北向 ROS 2 收帧 → 校验与路由 → 南向 IPCS 发送 → CM7
+上行  Orin ← 北向 ROS 2 发布 ← 帧边界与校验 ← 南向 IPCS 接收 ← CM7
 ```
 
 ### 6.1 先确定板级接口
@@ -207,11 +243,11 @@ Orin ← /controller/out/feedback_frame ← 真实报文接收与校验 ← IPCS
 
 | 顺序 | 修改入口 | 完成标志 |
 |---|---|---|
-| 1. 适配与隔离 | 在控制端封装 IPCS 生命周期，调整本包 CMake、依赖和 Yocto 配方。届时将 `tools/check.py` 的 IPC 依赖检查限定到获准的控制端适配范围 | 实板初始化后检查对端就绪，失败可诊断，无静默模拟回退。WSL 无驱动也能构建测试，Orin 不增加 IPCS 依赖 |
-| 2. 下行分发 | `src/controller_gateway.cpp` 的 `on_command` 和 `src/frame_codec.cpp` 的 `classify_command` | 保留原始数据与校验，按确认的路由发送。异常布局、长度、帧尾或 BCC 失败时拒绝分发。资源耗尽或发送失败能区分记录，不阻塞等待对端回显 |
+| 1. 适配与隔离 | 在 `southbound_transport/ipcs/` 封装 IPCS 生命周期，调整本包 CMake、依赖和 Yocto 配方。届时将 `tools/check.py` 的 IPC 依赖检查限定到获准的控制端适配范围 | 实板初始化后检查对端就绪，失败可诊断，无静默模拟回退。WSL 无驱动也能构建测试，Orin 不增加 IPCS 依赖 |
+| 2. 下行分发 | `northbound_transport/src/controller_gateway.cpp` 的 `on_command` 和 `northbound_transport/src/frame_codec.cpp` 的 `classify_command` | 保留原始数据与校验，按确认的路由发送。异常布局、长度、帧尾或 BCC 失败时拒绝分发。资源耗尽或发送失败能区分记录，不阻塞等待对端回显 |
 | 3. 真实上行 | 从 IPCS 接收回调接管 `feedback_->publish` 的数据来源，隔离构造函数中的 `create_wall_timer` 和 `on_feedback_timer` | 按长度与报文边界校验后发布。实板不调用 `encode_feedback(velocity_)`，不产生固定 50 Hz 假反馈。轮询如有需要只驱动接收 |
 | 4. 停止与故障恢复 | `ControllerGateway::stop`、接收线程与在途回调 | 先停止新工作，等待回调退出并按所有权回收资源，再释放实例和 ROS 端点。覆盖未就绪、队列满、断流、恢复和正常退出 |
-| 5. 验收 | 包内 `test/`、`tools/verify_loop.py`、内网 Scarthgap 及双端日志 | WSL 假接口录制分发、回放真实格式上行。再在隔离板端对照 ROS、IPCS 和 CM7 记录，核对数量、长度、字节、顺序、断流零输出与恢复。单独记录实板证据 |
+| 5. 验收 | 包内 `northbound_transport/test/`、后续南向测试、`tools/verify_loop.py`、内网 Scarthgap 及双端日志 | WSL 假接口录制分发、回放真实格式上行。再在隔离板端对照 ROS、IPCS 和 CM7 记录，核对数量、长度、字节、顺序、断流零输出与恢复。单独记录实板证据 |
 
 ### 6.3 接口核对依据
 

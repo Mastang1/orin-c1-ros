@@ -48,7 +48,7 @@
     {
       "id": "controller_print_and_feedback",
       "status": "wsl_verified",
-      "evidence": "controller_ws/recipes-ros-controller/src/controller_gateway 独立包。6 个 GoogleTest 通过，完整写入日志与定时底盘反馈均由 WSL 双端复核。"
+      "evidence": "controller_ws/recipes-ros-controller/src/controller_gateway 独立包。北向 northbound_transport 的 6 个 GoogleTest、默认话题模拟闭环和断流回放通过，southbound_transport 预留给 CM7 驱动。"
     },
     {
       "id": "controller_ipcs",

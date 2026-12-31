@@ -1,10 +1,12 @@
+#include "controller_gateway/run.hpp"
+
 #include "controller_gateway/controller_gateway.hpp"
 
 #include <exception>
 #include <iostream>
 #include <memory>
 
-int main(int argc, char ** argv)
+int controller::northbound::run(int argc, char ** argv)
 {
   try {
     rclcpp::init(argc, argv);
