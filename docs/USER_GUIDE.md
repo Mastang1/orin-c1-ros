@@ -15,20 +15,24 @@ bash init.sh loop
 
 ## 功能与边界
 
-下行把每次串口写入换成一条 ROS 2 消息。上行把收到的消息恢复为字节流，仍在原位置每次读一个字节。原来的底盘、机械臂、灯光、升降、回充、安全控制、里程计和 IMU 逻辑均保留。当前主控板程序在本地打印原始数据，不连接 CM7、串口或执行器，不访问 IPC-SHM。
+Orin 保留原车业务、写入时机和逐字节读取流程。控制端通过南向接口双向转发。两个话题都使用 `std_msgs/msg/UInt8MultiArray`，QoS 为 Reliable、Volatile、KeepAll。
 
-| 通道 | 方向 | 应观察到的结果 |
+| 话题 | 方向 | 处理 |
 |---|---|---|
-| `/controller/in/command_frame` | Orin → 主控板 | 原回调写几次就发送几次。每次 11 字节，含机械臂的历史尾字节 |
-| `/controller/out/feedback_frame` | 主控板 → Orin | 启动即回静止反馈。按最后一次有效速度生成 24 字节反馈，默认每 20 ms 一帧 |
+| `/controller/in/command_frame` | Orin → 主控板 → CM7 | 校验后调用 `filter`。当前默认透传，逐次发送 11 字节，包括重复写入和机械臂历史尾字节 |
+| `/controller/out/feedback_frame` | CM7 → 主控板 → Orin | 每次成功接收有效的 24、19 或 8 字节反馈后按实际长度发布一次。无数据时静默 |
 
-`in` 和 `out` 以控制器为准。控制器的 RX 日志对应 `in`，TX 对应 `out`。环境变量沿用 Orin 的视角，`R680A_FRAME_TX` 覆盖下行，`R680A_FRAME_RX` 覆盖上行。
+`R680A_FRAME_TX` 覆盖下行，`R680A_FRAME_RX` 覆盖上行。北向不再打印正常帧，也没有 `feedback_hz` 参数。校验失败时在标准错误输出方向、长度和完整十六进制报文，并丢弃该帧。驱动报告的长度若超过通道最大缓冲区，只记录描述符错误，避免越界读取。
 
-两端都用 `std_msgs/msg/UInt8MultiArray` 的 `data`，QoS 为 Reliable、Volatile、KeepAll。只需这两个板间话题。收到机械臂指令后，主控板在日志确认收帧，不发送动作完成消息。模拟 IMU 和电压使用静态样本。无新速度时保持上次速度，测试结束前要发零速。
+**选择运行方式**　实板与模拟使用同一北向代码。WSL 自动闭环只启动模拟构建。
 
-**使用范围**　已在 WSL 两个本机进程间验证。主控板是模拟端，不能用来控制真车。两块目标板的原生构建和跨板联调仍待验证。
+| 构建及启动 | 启动标识 | 数据来源 |
+|---|---|---|
+| 默认构建，未设 `R680A_SIMULATE` | `simulation (passive)` | 收下行但不操作硬件，无自动反馈 |
+| 默认构建，`R680A_SIMULATE=1` | `simulation (50 Hz)` | 南向测试底盘按最近一次速度生成 24 字节帧。测试后发零速 |
+| `CONTROLLER_BUILD_IPCS=ON` | `Southbound: IPCS` | 只走 IPCS，模拟变量无效。先确认板端模块、设备权限和 CM7。WSL 替身结果不能证明实板可用 |
 
-**IPCS 接入状态**　查看[南向通信计划与审核进度](../plan.md)，按接口设计、IPCS 实现、南北向集成设计分别审核。当前版本仍运行北向模拟节点。即使单独完成南向驱动，也需集成并在实板验证后才能确认 [CM7 双向转发](CONTROLLER_DESIGN.md#ipcs-plan)可用。复制底层源码不会启用实板通信。当前 RX 日志只表示 ROS 收帧，50 Hz TX 来自模拟器，均不能证明 CM7 已收发。现有构建、安装、运行和卸载步骤不变。
+**启动和停止**　网关依次执行 `open`、`wait_ready`，就绪等待上限 3 秒。初始化失败时退出，先核对板端日志。接收超时继续等帧。对端失去就绪状态或发生致命接收错误时，排除故障后重启节点。先退出 Orin，再停控制端。参见[集成设计](CONTROLLER_DESIGN.md#gateway-p3)及[阶段审核](../plan.md)。
 
 **本机构建范围**　`src/ipcs_new/` 是主控板嵌入式驱动工程，在当前 Windows / WSL Ubuntu 环境无法编译通过。无需进入该目录执行 `make` 或 `colcon build`。按上面的 `bash init.sh loop` 验证两个 ROS 2 工程即可。驱动需在匹配目标板 BSP 的环境中另行构建。
 
@@ -45,8 +49,8 @@ bash init.sh loop
 | Orin 改动核对 | [开发更新对比](ORIN_DEVELOPMENT_DIFF.md)提供彩色目录树、逐行差异和收发样例。核对实际驱动时，先查包前缀，再看启动日志中的 `(no UART)` |
 | IPCS 驱动参考（本地可选） | `src/ipcs_new/`，入口见[文件地图](../AGENTS.md#文件地图)。现有源码包和离线安装包不含此目录 |
 | 主控板入口 | [main.cpp](../controller_ws/recipes-ros-controller/src/controller_gateway/main.cpp) 调用北向 [run.cpp](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/run.cpp)，初始化 ROS 2 并运行节点 |
-| 北向通信 | [northbound_transport/src/](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/) 下的 `controller_gateway.cpp` 负责 ROS 2 收发，`frame_codec.cpp` 负责帧分类和模拟编码 |
-| 南向通信 | [southbound_transport/](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 提供 C++11 IPCS 传输库和独立通道测试，ROS 2 模拟节点单独构建。见[南北向分层](CONTROLLER_DESIGN.md#gateway-layout) |
+| 北向通信 | [northbound_transport/src/](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/) 下的 `controller_gateway.cpp` 负责 ROS 2 收发、下行分流和南向接收线程 |
+| 南向通信 | [southbound_transport/](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 提供 C++11 传输接口、协议校验、IPCS 与模拟实现及独立通道测试。见[南北向分层](CONTROLLER_DESIGN.md#gateway-layout) |
 | 开发约束 | `docs/REQUIREMENTS.md`、`AGENTS.md`、`docs/ORIN_DESIGN.md` 第 2、3 节 |
 | 设计与样例 | `docs/CONTROLLER_DESIGN.md` 第 3、4 节，`docs/verification.md` 中的对照方法 |
 | 使用与状态 | `docs/USER_GUIDE.md`、`docs/INDEX.md`、`docs/references.md`、`progress.md`、`features.json` |
@@ -70,9 +74,11 @@ _car_wsl_development/
 
 ## 构建与安装
 
-### P2 南向传输库
+### 选择南向实现
 
-接口和实现位于 `src/controller_gateway/southbound_transport/`（相对 `recipes-ros-controller/`）。六类指令与三类反馈共用宏 `INSTANCE=1`、`CHANNEL=1` 指定的托管通道。完整仓库运行 `bash init.sh loop` 会同时执行南向替身测试。按[南向构建说明](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)单独验证、切换宏值或在 BSP 环境构建可选的 `controller-gateway-ipcs` 包。内网导入时一并保留 `ipcs-uio.inc`。移除 `PACKAGECONFIG` 中的 `ipcs` 并重建可回到默认配置。现有模拟节点和离线包沿用原启动、验收与回退步骤。
+六类指令和三类反馈共用托管通道 `INSTANCE=1`、`CHANNEL=1`。`bash init.sh loop` 固定使用模拟构建，自动启用模拟底盘。P3 需要重新构建控制端，Orin 源码未变。
+
+实板在匹配 BSP 中按[南向构建说明](../controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)启用 `CONTROLLER_BUILD_IPCS=ON`，传入用户态头文件目录与静态库路径。Yocto 需要保留 `ipcs-uio.inc`，在 `local.conf` 中加入 `PACKAGECONFIG:append:pn-controller-gateway = " ipcs"` 并设置 `IPCS_SRC:pn-controller-gateway`。节点直接包含 IPCS 适配器和静态 UIO 库，离线包仍须板上单独提供匹配的 `ipc-shm` 内核模块。不要同时运行独立通道测试。撤销选项并重建可恢复模拟包。
 
 ### 单独验证 IPCS 通道
 
@@ -111,7 +117,7 @@ realpath -e controller_ws/recipes-ros-controller/src
 
 本机已有 Humble、colcon 和测试依赖。Orin 原厂 CMake 还会查找 `nav2_msgs`。本次使用经 APT 摘要核对的本地包，解到仓库内的 `.wsl/deps/opt/ros/humble`，只在 Orin 构建时加入 `CMAKE_PREFIX_PATH`。没有全局安装，`ros2 pkg prefix nav2_msgs` 仍可能找不到它。主控板不需要这个包。
 
-在新机器上准备 Humble、编译工具、colcon、rosdep 及各端声明的依赖。Orin 需要 `nav2_msgs`、OpenCV、`cv_bridge`、`image_transport` 等。主控板需要 `ament_cmake`、`rclcpp`、`rcl_interfaces`、`std_msgs` 及测试用的 `ament_cmake_gtest`。自动闭环还需要 Humble 的 `rclpy`、`geometry_msgs`、`nav_msgs` 和 `sensor_msgs`。可在相应工作区按第 6 步检查依赖。
+在新机器上准备 Humble、编译工具、colcon、rosdep 及各端声明的依赖。Orin 需要 `nav2_msgs`、OpenCV、`cv_bridge`、`image_transport` 等。主控板需要 `ament_cmake`、`rclcpp`、`std_msgs` 及测试用的 `ament_cmake_gtest`。自动闭环还需要 Humble 的 `rclpy`、`geometry_msgs`、`nav_msgs` 和 `sensor_msgs`。可在相应工作区按第 6 步检查依赖。
 
 ### 3. 分别手工构建
 
@@ -127,7 +133,7 @@ realpath -e controller_ws/recipes-ros-controller/src
 cd /mnt/c/tangyapeng/wsl_workspace/_car_wsl_development/controller_ws
 source /opt/ros/humble/setup.bash
 colcon list --names-only
-colcon build
+colcon build --cmake-args -DCONTROLLER_BUILD_IPCS=OFF -DBUILD_TESTING=ON
 source install/setup.bash
 ros2 pkg prefix controller_gateway
 ros2 pkg executables controller_gateway
@@ -171,10 +177,10 @@ source /opt/ros/humble/setup.bash
 source install/setup.bash
 export ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=68
 unset R680A_FRAME_TX R680A_FRAME_RX
-ros2 run controller_gateway controller_gateway_node --ros-args -p feedback_hz:=50.0
+R680A_SIMULATE=1 ros2 run controller_gateway controller_gateway_node
 ```
 
-确认启动日志显示节点 `controller_gateway`，随后应持续出现 `TX id=... len=24`。这里的 TX 指主控板发往 Orin，所用话题是 `/controller/out/feedback_frame`。改变 `feedback_hz` 只影响上行。
+确认终端 A 显示 `simulation (50 Hz)`。如果看到 `IPCS`，停止操作并核对是否加载了错误的安装前缀。
 
 **终端 B，Orin**
 
@@ -214,14 +220,18 @@ ros2 topic pub --once /cmd_vel geometry_msgs/msg/Twist '{}'
 ros2 topic pub --once /arm_cmd std_msgs/msg/Float32MultiArray '{data: [0.5, 0.0, 0.0, 0.0]}'
 ```
 
-终端 A 应记录 `RX`，直行对应 `vx_raw=250`。终端 C 应看到 `twist.twist.linear.x` 约为 0.25。机械臂出现 `kind=arm status=RECEIVED`。相同机械臂输入重复发送可能被原业务过滤，原始速度输入每次都会写出。
+终端 C 的 `twist.twist.linear.x` 应先约为 0.25 再归零。相同机械臂输入可能被原业务过滤，原始速度输入每次都会写出。
 
-**退出时先在 B 按 Ctrl+C**，保持 A 运行。等待 A 依次打印 `7B 00 00 00 00 00 00 00 00 7B 7D` 与 `AA 00 00 06 22 01 87 00 08 BB 7D`，确认 B 退出后再停止 A。DDS 确认最多等 4 秒。原循环在退出时偶尔记录 `context is not valid`，原厂程序中也已复现。若退出码非零、尾帧缺失或顺序错误，联调未通过。
+**先在 B 按 Ctrl+C**，保持 A 运行。等 B 退出后再停止 A。DDS 确认最多等 4 秒。用第 5 步核对最后两条依次为 `7B 00 00 00 00 00 00 00 00 7B 7D` 和 `AA 00 00 06 22 01 87 00 08 BB 7D`，并检查双方退出码。
 
-**单独看控制器收帧**　只启动终端 A，先不要启动 Orin。若只想看接收日志，把终端 A 的最后一条命令换成以下命令。
+**单独看控制器收帧**　只启动终端 A，先不运行 Orin。将 A 的启动行换为以下命令。记录文件必须是新路径。
 
 ```bash
-ros2 run controller_gateway controller_gateway_node --ros-args --log-level error | grep --line-buffered '^RX'
+trace="$PWD/log/south-$$.bin"
+mkdir -p "$PWD/log"
+R680A_SIM_TX_FILE="$trace" ros2 run controller_gateway controller_gateway_node
+# 发送完毕后按 Ctrl+C 停掉节点，再执行
+od -An -v -tx1 -w11 "$trace"
 ```
 
 在另一个加载了 Humble 的终端发送直行和停止。先确认所在域只有本机模拟控制器。
@@ -235,7 +245,7 @@ ros2 topic pub --once /controller/in/command_frame std_msgs/msg/UInt8MultiArray 
 ros2 topic pub --once /controller/in/command_frame std_msgs/msg/UInt8MultiArray '{data: [123,0,0,0,0,0,0,0,0,123,125]}'
 ```
 
-终端 A 的 [ControllerGateway::on_command](../controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/controller_gateway.cpp#L123) 每次打印一行完整十六进制数据和一行识别结果。应先看到 `vx_raw=250`，再看到 `vx_raw=0`。按 Ctrl+C 退出。双端联调时由 Orin 独占下行，请勿再直接向该话题发帧。
+终端 A 停止后查看记录，应恰好有两行，分别对应直行与停止的完整 11 字节。双端联调时由 Orin 独占下行，请勿再直接向该话题发帧。
 
 ### 5. 只重跑自动验收
 
@@ -263,7 +273,7 @@ ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=94 python3 tools/verify_loop.py --default-top
 /controller/out/feedback_frame: controller_gateway -> r680a_frame_port OK
 ```
 
-每次闭环的目录是仓库内的 `log/loop-*/`，终端会打印完整路径。`controller.log` 是逐帧日志，`loop.hex` 是实际下行，`replay.hex` 是断流回放时的下行，`*.tsv` 记录测试端收发时间。脚本故意发一次长度为 3 的灯光输入，驱动应报长度错误且不下发。`docs/verification.md` 还提供用厂家虚拟串口做逐次对照的方法。
+每次闭环的目录是仓库内的 `log/loop-*/`，终端会打印完整路径。`controller.log` 包含模式及诊断，`south.bin` 是南向模拟端实际接受的二进制字节，`loop.hex` 是 ROS 下行，`replay.hex` 是断流回放时的下行，`*.tsv` 记录测试端收发时间。脚本故意发一次长度为 3 的灯光输入，驱动应报长度错误且不下发。`docs/verification.md` 还提供用厂家虚拟串口做逐次对照的方法。
 
 本机一轮测量中，原始单调时钟显示约 50 Hz，普通单调时钟约 45.45 Hz。脚本分别报告频率、间隔中位数和最大间隔。不要用 WSL 测量值推断实板实时性。
 
@@ -335,7 +345,9 @@ meta-test/
         │   ├── src/
         │   └── test/
         └── southbound_transport/
-            ├── README.md
+            ├── CMakeLists.txt、README.md
+            ├── include/controller_gateway/
+            ├── src/
             └── ipcs/
                 ├── config/output/
                 └── stub_test/
@@ -359,11 +371,11 @@ echo "$out"
 (cd "$out" && sha256sum -c controller-gateway-0.1.0.tar.gz.sha256)
 ```
 
-本包只从本地取源。内网需备好 Humble 层及依赖缓存。若提示 `Nothing PROVIDES`，核对 `ament-cmake-native`、`rclcpp`、`rcl-interfaces`、`std-msgs`。板端运行库不能替代交叉编译 sysroot。配方按 `package.xml` 的 `UNLICENSED` 使用 `LICENSE = "CLOSED"`。
+本包只从本地取源。内网需备好 Humble 层及依赖缓存。若提示 `Nothing PROVIDES`，核对 `ament-cmake-native`、`rclcpp`、`std-msgs`。板端运行库不能替代交叉编译 sysroot。配方按 `package.xml` 的 `UNLICENSED` 使用 `LICENSE = "CLOSED"`。
 
 `do_install` 保留标准 ROS 安装布局，`do_deploy` 从中选取节点副本、ament 索引和包描述，连同脚本生成安装包。两个文件通常位于 `tmp/deploy/images/<machine>/`。只重跑打包任务可用 `bitbake -c deploy controller-gateway`。若另外需要镜像集成，可在目标镜像配方写入 `IMAGE_INSTALL:append = " controller-gateway"`，重建镜像后使用系统前缀 `/opt/ros/humble`。离线部署无需执行这一步。
 
-**D. 安装与手动运行。** 把构建机输出的安装包及校验文件复制到主控板的空目录。板上需有 Humble、ROS 2 CLI、Python 3.9+ 及其标准库。使用有安装权限的账户，启动节点可用普通账户。默认根目录为 `/opt/controller`。若系统分区只读，在每个终端先执行 `export CONTROLLER_ROOT=/data/controller`，确认该目录可执行且支持符号链接、文件锁。使用受信任的安装包，校验失败请停止。
+**D. 安装与手动运行。** 把构建机输出的安装包及校验文件复制到主控板的空目录。板上需有 Humble、ROS 2 CLI、Python 3.9+ 及其标准库。使用有安装权限的账户，模拟节点可用普通账户，IPCS 构建须具备模块及设备访问权限。默认根目录为 `/opt/controller`。若系统分区只读，在每个终端先执行 `export CONTROLLER_ROOT=/data/controller`，确认该目录可执行且支持符号链接、文件锁。使用受信任的安装包，校验失败请停止。
 
 ```bash
 sha256sum -c controller-gateway-0.1.0.tar.gz.sha256
@@ -380,12 +392,12 @@ ros2 pkg executables controller_gateway
 ros2 run controller_gateway controller_gateway_node
 ```
 
-若镜像有自己的 Humble 初始化命令，替换 `source` 那一行。包前缀应指向 `current` 或其对应版本目录。应看到 `Simulation only` 和 50 Hz TX。前台运行时按 Ctrl+C 停止。验证零速 RX 见第 4 步的“单独看控制器收帧”。不可同时加载其他控制端的安装。
+若镜像有自己的 Humble 初始化命令，替换 `source` 那一行。包前缀应指向 `current` 或其对应版本目录。检查前述启动标识。实板须由 CM7 提供上行数据。前台运行时按 Ctrl+C 停止。验证零速 RX 见第 4 步的“单独看控制器收帧”。不可同时加载其他控制端的安装。
 
-**单串口测试**　先加载 Humble 和控制端环境并设置上面的本机域，跳过前台启动命令。直接在后台启动节点，保存它的进程号。按 Ctrl+C 结束测速后再执行最后一行。
+**单串口测试（仅模拟构建）**　先加载 Humble 和控制端环境并设置上面的本机域，跳过前台启动命令。直接在后台启动节点，保存它的进程号。按 Ctrl+C 结束测速后再执行最后一行。
 
 ```sh
-"${CONTROLLER_ROOT:-/opt/controller}/current/lib/controller_gateway/controller_gateway_node" >/dev/null 2>&1 &
+R680A_SIMULATE=1 "${CONTROLLER_ROOT:-/opt/controller}/current/lib/controller_gateway/controller_gateway_node" &
 pid=$!
 ros2 topic echo /controller/out/feedback_frame --once
 ros2 topic hz /controller/out/feedback_frame
@@ -473,6 +485,8 @@ export R680A_FRAME_RX=/wheeltec/frame_rx
 ```
 
 ## 更新记录
+
+- 2026-12-31　P3 改为双向透传。控制端重新构建后按上表选用 IPCS 或测试源。移除北向周期参数及正常帧打印，自动验收改为比对南向提交字节。安装目录和卸载操作不变。
 
 - 2026-12-31　新增 P2 南向 C++11 库、托管通道替身测试和可选 Yocto 构建。模拟节点不加载该库，实板通道收发仍需单独联调。
 - 2026-12-31　IPCS Stub Test 已通过用户审核。[P1 接口设计](CONTROLLER_DESIGN.md#southbound-p1)采用 C++11 纯虚接口与独立实现类，停止时由实现类释放资源。沿用第 4 步运行模拟节点，IPCS 通道测试仍单独启动，无需重新构建或部署。

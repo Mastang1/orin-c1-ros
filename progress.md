@@ -14,16 +14,26 @@
 
 [需求](docs/REQUIREMENTS.md#ipcs-01) · [板级约束与验收](docs/CONTROLLER_DESIGN.md#ipcs-plan) · [本地文件地图](AGENTS.md#文件地图)
 
-- [x] 按[南北向分层](docs/CONTROLLER_DESIGN.md#gateway-layout)整理控制端。北向负责 ROS 2 收发，南向预留给 CM7 驱动。包根仅 `main.cpp` 一个 C++ 入口。
-- [x] 登记 `src/ipcs_new/` 独立源码目录，核对用户态驱动 API 与示例。当前 `controller_gateway` 仍在模拟运行。
+- [x] 按[南北向分层](docs/CONTROLLER_DESIGN.md#gateway-layout)整理控制端。北向负责 ROS 2 收发，南向提供 CM7 及隔离的模拟实现。包根仅 `main.cpp` 一个 C++ 入口。
+- [x] 登记 `src/ipcs_new/` 独立源码目录，核对用户态驱动 API 与示例。真实驱动仅在匹配的 BSP 环境构建。
 - [x] 2026-12-31 已登记三个阶段。登记时仅有北向模拟闭环，尚未执行 P1。先设计可替换的接口和签名，审核后再开发 IPCS 实现，最后单独设计北向收发与南向分发。
 - [x] 2026-12-31 已将[串口业务帧协议](refs/up-down-frames.md)原样复制到 `refs/`，源文件与副本的 SHA-256 一致。[南向通信计划](plan.md#顶层南北向通信的业务帧)已明确上行反馈为北向、下行指令为南向。
+
+<a id="p3-review"></a>
+
+### 2026-12-31 · P3 双向透传送审
+
+- 用户已审核通过 P2，明确将 P3 扩展到编码和模拟验证。[集成设计、时序与路由](docs/CONTROLLER_DESIGN.md#gateway-p3) · [北向网关](controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/controller_gateway.cpp) · [南向实现](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)。
+- 下行校验后由 `filter` 按帧头分流，当前仅 `default` 路由，所有合法指令原样传递。独立线程按 `receive` 的实际长度上行。删除北向正常帧打印、速度缓存、启动频率参数及周期反馈，坏帧向标准错误输出完整十六进制数据。编译时选择 IPCS 或模拟实现，WSL 闭环显式启用南向模拟底盘。
+- WSL Ubuntu 22.04 x86_64、ROS 2 Humble，本机域 96 执行 `bash init.sh loop`，控制端汇总 22 项，0 失败。覆盖六类下行、三类反馈、非法帧全报文、静默恢复、启停失败及重复停止。域 97 运行默认话题与厂家 PTY 对照，19 次写入共 209 字节，厂家、ROS 和南向提交完全一致。回放 4 次写入、退出停车及收臂均通过。见 `log/loop-ne_kdbvn/`、`log/loop-jayeozn0/`。构建出现 WSL 时钟偏差警告。
+- 在控制端独立构建目录将 IPCS 分支链接至 `src/ipcs_new_stub`，关闭测试并暂存安装。域 98 的 ROS 下行验证两帧合法、一次坏 BCC，替身通道 `1/1` 恰好提交两次并归还两个回环缓冲区。回环的 11 字节不能当反馈，日志打印完整字节，上行保持静默。启动与释放各一次。节点未链接模拟实现或独立 IPCS 共享库。域 99 另用独立构建目录中的脚本化 C 替身经 EB 接收回调依次注入 24、19、8 字节合法反馈及 8 字节坏 BCC。ROS 仅收到前三帧，顺序和全部字节一致，四个缓冲区各归还一次。
+- Windows Orin 边界 8 项、WSL 独立 Stub 6 项、离线安装 4 项通过。未编译嵌入式驱动。Yocto ARM64 构建、两板原生构建、实际 UIO/CM7 收发待验证。需核对每个托管缓冲区一帧、驱动提供的长度不超过所属池槽及对端配置。停在 P3 等待审核。
 
 <a id="p2-review"></a>
 
 ### 2026-12-31 · P2 IPCS 实现送审
 
-- P1 已获通过。用户确认六类指令和三类反馈共用 `INSTANCE` / `CHANNEL`，默认 `1/1`。[接口](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/include/controller_gateway/southbound_transport.hpp)、[实现](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/src/ipcs_transport.cpp)、[测试](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/test/test_ipcs_transport.cpp)和[构建说明](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)已交付。北向节点继续运行原模拟路径，等待 P2 审核。
+- P1 已获通过。用户确认六类指令和三类反馈共用 `INSTANCE` / `CHANNEL`，默认 `1/1`。[接口](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/include/controller_gateway/southbound_transport.hpp)、[实现](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/src/ipcs_transport.cpp)、[测试](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/test/test_ipcs_transport.cpp)和[构建说明](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)已交付。P2 送审时北向仍独立模拟。用户已于 2026-12-31 审核通过。
 - WSL Ubuntu 22.04 x86_64，G++ 11.4.0，C++11。默认通道与覆盖值 `0/1` 各通过 12 项南向测试。后者用替身链接并暂存安装共享库，独立调用者核对 11 字节提交、同步回调归还和关闭。另测拒绝 `1/0`、`1/4`，初始化失败隔离。默认通道经 ASan、UBSan 随机顺序重复 30 轮通过。
 - `bash init.sh loop` 在本机域 93 通过，控制端汇总 21 项、0 失败。正常写入 19 次、回放 4 次及退出尾帧通过，记录在 `log/loop-7ksqezbg/`。23 条记录与三类上行样本另经新校验器核对。构建出现 WSL 时钟偏差提示。独立 Stub 6 项和离线安装 4 项回归通过，模拟节点未链接南向库。
 - BitBake 2.8 离线解析默认、启用 IPCS 和独立测试配方，并用占位输入验证模块目录提取与文件准备。真实 IPCS 驱动、Yocto ARM64 构建、UIO 模块和 CM7 双向收发待板端验证。需核对一个托管缓冲区一帧、对端池容量及双方内存和中断设置。

@@ -1,6 +1,7 @@
 #include "controller_gateway/run.hpp"
 
 #include "controller_gateway/controller_gateway.hpp"
+#include "transport_factory.hpp"
 
 #include <exception>
 #include <iostream>
@@ -10,7 +11,8 @@ int controller::northbound::run(int argc, char ** argv)
 {
   try {
     rclcpp::init(argc, argv);
-    auto gateway = std::make_shared<controller::ControllerGateway>();
+    auto gateway = std::make_shared<controller::ControllerGateway>(
+      controller::southbound::make_transport());
     rclcpp::spin(gateway);
     gateway->stop();
     if (rclcpp::ok()) {

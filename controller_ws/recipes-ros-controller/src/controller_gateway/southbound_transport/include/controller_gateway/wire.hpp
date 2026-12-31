@@ -17,37 +17,46 @@ inline std::uint8_t bcc(const std::uint8_t* bytes, std::size_t count)
     return value;
 }
 
-// Validate the caller's classification without translating or rebuilding the frame.
-inline bool valid_command(CommandKind kind, const CommandFrame& bytes)
+// The ROS bridge and IPCS must agree on the classification of the exact same bytes.
+inline bool classify_command(const CommandFrame& bytes, CommandKind& kind)
 {
-    if (kind == CommandKind::arm) {
+    if (bytes[0] == 0xAA) {
         // Byte 10 is historical data outside the ten-byte arm protocol.
-        return bytes[0] == 0xAA && bytes[8] == bcc(bytes.data(), 8) && bytes[9] == 0xBB;
+        kind = CommandKind::arm;
+        return bytes[8] == bcc(bytes.data(), 8) && bytes[9] == 0xBB;
     }
     if (bytes[0] != 0x7B || bytes[9] != bcc(bytes.data(), 9)) {
-        return false;
-    }
-    if (bytes[10] != 0x7D && !(kind == CommandKind::security && bytes[10] == 0)) {
         return false;
     }
     const auto zero_from = [&bytes](std::size_t first) {
         return std::all_of(bytes.begin() + first, bytes.begin() + 9,
                            [](std::uint8_t b) { return b == 0; });
     };
-    switch (kind) {
-    case CommandKind::velocity:
-        return bytes[1] <= 1 && bytes[2] <= 1;
-    case CommandKind::rgb:
-        return bytes[1] == 4 && bytes[2] <= 1 && zero_from(6);
-    case CommandKind::lift:
-        return bytes[1] == 5 && bytes[2] == 0 && zero_from(5);
-    case CommandKind::recharge:
-        return bytes[1] == 1 && (bytes[2] == 0xA0 || bytes[2] == 0xA1) && zero_from(3);
-    case CommandKind::security:
-        return bytes[1] == 0 && (bytes[2] == 0xB0 || bytes[2] == 0xB1) && zero_from(3);
-    default:
+    if (bytes[1] == 0 && (bytes[2] == 0xB0 || bytes[2] == 0xB1) && zero_from(3)) {
+        kind = CommandKind::security;
+        return bytes[10] == 0x7D || bytes[10] == 0;
+    }
+    if (bytes[10] != 0x7D) {
         return false;
     }
+    if (bytes[1] <= 1 && bytes[2] <= 1) {
+        kind = CommandKind::velocity;
+    } else if (bytes[1] == 4 && bytes[2] <= 1 && zero_from(6)) {
+        kind = CommandKind::rgb;
+    } else if (bytes[1] == 5 && bytes[2] == 0 && zero_from(5)) {
+        kind = CommandKind::lift;
+    } else if (bytes[1] == 1 && (bytes[2] == 0xA0 || bytes[2] == 0xA1) && zero_from(3)) {
+        kind = CommandKind::recharge;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+inline bool valid_command(CommandKind kind, const CommandFrame& bytes)
+{
+    CommandKind actual;
+    return classify_command(bytes, actual) && kind == actual;
 }
 
 inline bool valid_feedback(const FeedbackFrame& frame)

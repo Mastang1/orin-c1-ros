@@ -3,7 +3,6 @@
 
 import argparse
 import os
-import re
 import signal
 import statistics
 import struct
@@ -122,6 +121,9 @@ class Trial:
             if mode == "loop":
                 self.node.create_subscription(Frame, feedback_topic, self.observe, QOS)
                 executable = binary(GATEWAY, "controller_gateway_node")
+                if b"R680A_SIM_TX_FILE" not in executable.read_bytes():
+                    raise RuntimeError("Expected a simulation build, refusing to launch the board node")
+                self.env.update(R680A_SIMULATE="1", R680A_SIM_TX_FILE=str(logs / "south.bin"))
                 self.gateway = self.launch("controller", [str(executable)])
                 self.wait(lambda: len(self.up) >= 3, "initial stationary feedback")
             else:
@@ -303,11 +305,12 @@ class Trial:
         if self.mode == "loop":
             stop_process(self.gateway)
             assert self.gateway.returncode == 0
+            # Compare actual South.send writes, including duplicate commands and shutdown tails.
             log = (self.logs / "controller.log").read_text()
-            received = re.findall(r"^RX id=(\d+) len=(\d+) hex=([0-9A-F ]+)$", log, re.M)
-            assert [(i, 11, f) for i, f in enumerate(self.frames, 1)] == [
-                (int(i), int(n), bytes.fromhex(s)) for i, n, s in received]
-            assert log.count("status=RECEIVED") == len(self.frames)
+            assert "Invalid " not in log and "failed" not in log and "RX id=" not in log and "TX id=" not in log, log
+            sent = (self.logs / "south.bin").read_bytes()
+            assert sent == b"".join(self.frames), "Southbound TX differs from the ROS commands"
+            print(f"Southbound TX: {len(self.frames)} identical 11-byte writes")
             assert not any(len(f) != 24 or f[-1] != 0x7D or f[0] != 0x7B
                            or reduce(xor, f[:-1]) != 0 for f in self.up)
             for name, stamps in [("monotonic", self.times), ("raw", self.raw_times)]:

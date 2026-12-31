@@ -56,8 +56,8 @@ bash init.sh loop
 |---|---|
 | Orin 串口替换与边界检查 | `orin_ws/src/turn_on_wheeltec_robot/src/{wheeltec_robot.cpp,ros_frame_port.cpp}`、`tools/check_orin.py` |
 | 控制端入口 | `controller_ws/recipes-ros-controller/src/controller_gateway/` 包根的 `main.cpp` 调用 `northbound_transport/src/run.cpp`。包根只保留这一个 C++ 源文件及构建所需的 `CMakeLists.txt`、`package.xml` |
-| 北向 ROS 2 | 包内 `northbound_transport/`。`src/controller_gateway.cpp` 负责 `on_command`、`on_feedback_timer` 和 `stop`。帧分类和模拟编码见 `src/frame_codec.cpp`，头文件和测试见同目录下的 `include/controller_gateway/` 和 `test/` |
-| 南向 CM7 | 包内 `southbound_transport/README.md`。独立 C++11 测试位于 `ipcs/stub_test/`，WSL 用 `python3 tools/test_ipcs_stub.py -v` 验收本地替身。ROS 节点尚未接入 IPCS。见[南北向分层](docs/CONTROLLER_DESIGN.md#gateway-layout)。跨端回归用 `tools/verify_loop.py` |
+| 北向 ROS 2 | 包内 `northbound_transport/`。`src/controller_gateway.cpp` 负责 `on_command`、`filter`、`receive_feedback` 和 `stop`。北向头文件和测试见 `include/controller_gateway/` 和 `test/`，共享帧校验见南向 `include/controller_gateway/wire.hpp` |
+| 南向 CM7 | 包内 `southbound_transport/README.md`。独立 C++11 测试位于 `ipcs/stub_test/`，WSL 用 `python3 tools/test_ipcs_stub.py -v` 验收本地替身。ROS 节点按构建选项选择 IPCS 或模拟实现。见[南北向集成](docs/CONTROLLER_DESIGN.md#gateway-p3)。跨端回归用 `tools/verify_loop.py` |
 | 内网构建和离线交付 | `controller_ws/recipes-ros-controller/controller_gateway/controller-gateway_0.1.0.bb` 与同目录 `files/offline/` |
 | IPCS 范围与审核 | [阶段状态与停止条件](plan.md) · [需求 IPCS-01](docs/REQUIREMENTS.md#ipcs-01) · [技术约束](docs/CONTROLLER_DESIGN.md#ipcs-plan) |
 
@@ -84,7 +84,7 @@ bash init.sh loop
 4. 只替换通信边界。原事件、周期和条件控制发送。每次原 `write` 都在同一调用内发布一条下行消息，禁止另设发送定时器、合并、补发或去重。保持业务话题、类型、单位、组帧、校验和解析流程。
 5. 每次原始写入的长度、每个字节和先后次序都属于兼容性要求。发现异常先记录并复现。
 6. 上行数据按序还原为字节流，原读取点逐字节消费。不得在订阅回调中另行解析或发布业务结果。模拟反馈周期只控制模拟数据源。
-7. 当前 WSL 模拟路径只打印并定时反馈，不链接 IPC-SHM、不访问共享内存或 CM7。后续实板路径按 IPCS-01 实现分发与真实上行，禁止混入模拟回包。未经确认不得套用示例板配置。
+7. 当前 WSL 模拟路径只用南向模拟实现，闭环时由模拟端定时反馈，不链接 IPC-SHM、不访问共享内存或 CM7。后续实板路径按 IPCS-01 实现分发与真实上行，禁止混入模拟回包。未经确认不得套用示例板配置。
 8. 板间默认话题以控制器为参照。下行 `/controller/in/command_frame`，上行 `/controller/out/feedback_frame`。更改端点时在空闲本机域补跑手册中的 `python3 tools/verify_loop.py --default-topics`。本地测试仅使用模拟端。运行前确认测试域和设备隔离，避免启动原厂真车驱动。
 9. 修改前后运行检查，区分静态检查、编译、双节点实测和实车验证。证据不足时保留待验证状态。
 10. 修改功能时一起更新测试与进度。基线清单只随明确的厂家版本更新而更新。
@@ -101,7 +101,7 @@ bash init.sh loop
 
 - 两端独立交付。WSL 验证过的同一提交分别在 Orin NX 和主控板原生构建。只带对应端源码及必要的接口包，禁止复制另一台机器的 `build/`、`install/` 或 `log/`。
 - 在目标板加载 ROS 2 Humble 和已声明依赖后，干净工作区必须能直接 `colcon build` 完成编译与安装。禁止改源码、构建文件、硬编码路径或手工拷库。参数和话题映射通过启动参数或配置传入。
-- 主控板已部署 Humble。从空工作区新建最小 ROS 2 工程，不依赖整车、串口库或另一端的构建产物。仅用两个应用话题传原始帧，下行收指令，上行发反馈。当前模拟端在日志确认收到机械臂等指令。后续实板端按路由分发，不新增确认话题或修改帧。
+- 主控板已部署 Humble。从空工作区新建最小 ROS 2 工程，不依赖整车、串口库或另一端的构建产物。仅用两个应用话题传原始帧，下行收指令，上行发反馈。当前模拟端用南向提交记录确认收到机械臂等指令。实板端按路由分发，不新增确认话题或修改帧。
 - 发布前按[双板验收](docs/verification.md)分别记录提交、板型、架构、命令、安装路径和双向实测结果。缺少任一板的证据时，该板保持待验证。
 - 每次更新都同步修改[使用与部署手册](docs/USER_GUIDE.md)并一起提交。用面向操作者的步骤说明功能、目录、依赖、构建安装、启动路径与机制、验收和回退。若部署步骤未变，注明本次更新的影响。不得只改日期。
 

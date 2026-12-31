@@ -7,7 +7,7 @@
 | 工程 | 要求 |
 |---|---|
 | Orin NX 端 | 基于厂家 Orin Humble 源码改造通信边界。保留底盘、机械臂、灯光、升降、回充和安全控制的原业务接口，以及反馈解析、里程计积分和发布条件。 |
-| 主控板端 | 在已部署的 Humble 上从零建立独立通信工程。收指令帧、发反馈帧，不依赖完整整车工程或串口库。WSL 中由该端模拟底盘反馈。 |
+| 主控板端 | 在已部署的 Humble 上从零建立独立通信工程。收指令帧、发反馈帧，不依赖完整整车工程或串口库。WSL 中可显式启用南向模拟底盘。 |
 
 ## Orin 强制修改边界
 
@@ -19,7 +19,7 @@
 
 ## 板间传输
 
-主控板按对端划分[南北向传输](CONTROLLER_DESIGN.md#gateway-layout)。`northbound_transport/` 管理对 Orin 的 ROS 2 通信，`southbound_transport/` 预留给对 CM7 的 IPCS 等驱动。双方均可收发。保持单包交付，包根唯一 C++ 源文件为 `main.cpp`。
+主控板按对端划分[南北向传输](CONTROLLER_DESIGN.md#gateway-layout)。`northbound_transport/` 管理对 Orin 的 ROS 2 通信，`southbound_transport/` 通过统一接口连接 CM7 或隔离的模拟实现。双方均可收发。保持单包交付，包根唯一 C++ 源文件为 `main.cpp`。
 
 控制器工作区为 `controller_ws/`，控制器 ROS 2 包与节点名均为 `controller_gateway`，程序名为 `controller_gateway_node`。Orin 继续作为独立 overlay 使用。板间只使用两个 ROS 2 应用话题。保留原车业务话题。ROS 2 系统话题不计入这两个通道。
 
@@ -34,27 +34,29 @@
 
 <a id="ipcs-01"></a>
 
-## IPCS-01 主控板双向转发（待开发）
+## IPCS-01 主控板双向转发
 
-在主控板 Linux 的 `controller_gateway` 内接入 IPCS，替换当前下行只打印、上行定时生成反馈的桩实现。Orin 及两个 ROS 2 话题、类型、QoS、原始帧协议保持不变。
+在主控板 Linux 的 `controller_gateway` 内接入 IPCS，使用南向抽象接口实现双向透传。Orin 及两个 ROS 2 话题、类型、QoS、原始帧协议保持不变。
 
 | 方向 | 目标行为 | 验收条件 |
 |---|---|---|
 | 下行分发 | 从 `/controller/in/command_frame` 接收指令，校验后按与 CM7 约定的路由交给 IPCS。覆盖速度、机械臂、灯光、升降、回充与安全控制 | 正常链路每条有效输入按序分发一次，保留全部 11 字节，含机械臂历史尾字节。重复指令、双写和退出时的停车及收臂均不合并。无效输入不得分发，失败可追踪 |
 | 上行报文 | 接收 IPCS 对端上传的数据，按已确认的帧边界发布到 `/controller/out/feedback_frame` | 每个完整有效帧按接收顺序发布一次。逐字节核对底盘 24、测距 19、回充 8 字节。无输入、对端未就绪或断流时不发布模拟帧、不重发旧帧 |
 
+北向校验布局、长度、帧头、BCC、帧尾及原协议类型。校验通过后由 `filter` 按帧头 `switch`，预留本地处理入口，当前仅 `default` 原样透传。两方向校验失败均打印整帧十六进制数据并丢弃。正常收发不逐帧打印。节点负责打开、等待就绪、启动接收线程、停止和回收。本次不扩展自动重连。
+
 实板路径不启动模拟反馈定时器，不用最后速度推算反馈。日志可用于排障，不能代替分发或作为对端执行成功的证据。不添加第三个话题或私有应答。WSL 保留隔离模拟回归，不能与实板反馈同时发布。阶段交付与用户审核见[南向通信计划](../plan.md)。板级配置与验收要点见[主控板详细设计](CONTROLLER_DESIGN.md#ipcs-plan)。
 
 ## WSL 本地闭环
 
-1. 在隔离环境启动两个进程。主控板按收到的速度周期性生成原协议反馈。Orin 继续按原逻辑计算里程计，并按原条件发布 `odom`、`imu/data_raw`、`PowerVoltage` 等数据。
-2. 主控板逐帧打印方向、长度和全部十六进制字节。机械臂等指令在本地日志确认收到，不增加第三个话题或额外应答帧。收帧确认仅表示收到指令。
-3. 仅在 WSL 模拟路径中打印待分发数据、定时生成反馈，不拉取、不链接 IPC-SHM，不访问共享内存，不连接 CM7。闭环测试不接真实串口或执行机构。
+1. 在隔离环境启动两个进程。仅测试时显式启用南向模拟底盘，按收到的速度周期性生成原协议反馈。Orin 继续按原逻辑计算里程计，并按原条件发布 `odom`、`imu/data_raw`、`PowerVoltage` 等数据。
+2. 从模拟实现取出下行数据，与 ROS 消息逐次、逐字节比较。上行支持注入和断流检查，不增加第三个话题或额外应答帧。收帧确认仅表示收到指令。
+3. WSL 使用独立模拟实现，不拉取、不链接 IPC-SHM，不访问共享内存，不连接 CM7。闭环测试不接真实串口或执行机构。
 
 ## 交付与验收
 
 - **收发等价**　对同一组输入，逐次对照厂家基线的调用条件、次数、顺序、长度和每个字节。覆盖静默、重复指令、双写、分段、连帧、坏校验和正常退出时先停车再收臂。
-- **闭环可复现**　覆盖静止、直行、转向和停止，核对下行、主控板打印、上行及 Orin 业务输出。机械臂等指令核对完整收帧日志。
+- **闭环可复现**　覆盖静止、直行、转向和停止，核对下行、南向提交、上行及 Orin 业务输出。覆盖机械臂历史尾字节。
 - **双板独立部署**　同一提交中各端的源码及必要接口须在相应目标板的干净工作区直接执行 `colcon build` 完成编译和安装。只需加载 Humble 和已声明依赖，不改源码或构建文件，不复制 WSL 的构建产物。加载本端 `install/setup.bash` 后核对包、可执行文件和联调结果。两板分别记录证据。
 - **主控板 Yocto 交付**　保留原生 `colcon` 构建。将 `controller_ws/recipes-ros-controller/` 直接导入内网 `meta-test/`。`controller_gateway/controller-gateway_0.1.0.bb` 引用 `../src/controller_gateway/`。复用 Scarthgap 和现有 Humble 层，不拉取外网源码。单包构建同时输出离线安装包及校验文件，仍支持按需加入镜像。
 - **无包管理器部署**　板上手动安装、启动、升级、回退和卸载。独立前缀与系统 ROS 分离，安装前验证架构与校验和。安装包内 `README.md` 与 `install.sh` 同目录，覆盖上述操作。无开机服务。
@@ -68,4 +70,4 @@
 
 基线为厂商 20261210 的两份 Orin 源码包，仓库提交 `a25ef67`。以 `orin_ws/src/turn_on_wheeltec_robot/src/wheeltec_robot.cpp` 的实际调用为准，排除早期手工复制的 `_car/src`。《R680A 运动底盘与机械臂开发手册》第 16–22 页可核对协议。来源与验收样本分别见 `docs/references.md`、`docs/verification.md`。
 
-**设计默认值**　下行 `/controller/in/command_frame`，上行 `/controller/out/feedback_frame`。两端采用 `std_msgs/msg/UInt8MultiArray` 和 Reliable、Volatile、KeepAll。模拟底盘默认 50 Hz。上述参数已完成 WSL 双进程验证，实板待验证。接口和边界见 `docs/ORIN_DESIGN.md`，独立主控板及测试向量见 `docs/CONTROLLER_DESIGN.md`。
+**设计默认值**　下行 `/controller/in/command_frame`，上行 `/controller/out/feedback_frame`。两端采用 `std_msgs/msg/UInt8MultiArray` 和 Reliable、Volatile、KeepAll。测试显式启用的模拟底盘为 50 Hz。上述参数已完成 WSL 双进程验证，实板待验证。接口和边界见 `docs/ORIN_DESIGN.md`，独立主控板及测试向量见 `docs/CONTROLLER_DESIGN.md`。

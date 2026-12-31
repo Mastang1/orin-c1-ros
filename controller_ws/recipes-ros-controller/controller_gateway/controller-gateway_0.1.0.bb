@@ -1,4 +1,4 @@
-SUMMARY = "ROS 2 raw frame gateway and simulated controller feedback"
+SUMMARY = "ROS 2 bidirectional raw frame gateway"
 # The project's package.xml declares UNLICENSED.
 LICENSE = "CLOSED"
 
@@ -15,12 +15,12 @@ FILESEXTRAPATHS:prepend := "${THISDIR}/../src:"
 SRC_URI = "file://${ROS_BPN} file://offline"
 S = "${WORKDIR}/${ROS_BPN}"
 
-ROS_BUILD_DEPENDS = "rclcpp rcl-interfaces std-msgs"
+ROS_BUILD_DEPENDS = "rclcpp std-msgs"
 DEPENDS += "ament-cmake-native ${ROS_BUILD_DEPENDS}"
 RDEPENDS:${PN} += "${ROS_BUILD_DEPENDS}"
 
-# The gateway executable stays simulation-only. The optional adapter is a
-# separate package and can be built without deploying it with the ROS node.
+# The board executable embeds the adapter and the static UIO library.
+# The standalone adapter .so is still available for independent consumers.
 require ${THISDIR}/../ipcs-uio.inc
 IPCS_INSTANCE ?= "1"
 IPCS_CHANNEL ?= "1"
@@ -30,6 +30,7 @@ PACKAGES =+ "${PN}-ipcs"
 FILES:${PN}-ipcs = "${ros_prefix}/lib/libcontroller_ipcs.so.*"
 FILES:${PN}-dev += "${ros_prefix}/lib/libcontroller_ipcs.so ${ros_prefix}/include/controller_gateway"
 RDEPENDS:${PN}-ipcs += "ipc-shm"
+RDEPENDS:${PN} += "${@bb.utils.contains('PACKAGECONFIG', 'ipcs', 'ipc-shm', '', d)}"
 
 # Account for changes to the external BSP inputs, including headers.
 def ipcs_inputs(d):

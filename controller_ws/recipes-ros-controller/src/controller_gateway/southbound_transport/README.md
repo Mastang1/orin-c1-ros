@@ -1,8 +1,14 @@
 # 南向通信与 IPCS 独立测试
 
+## P3 · 在节点中选择传输实现
+
+[节点](../northbound_transport/src/controller_gateway.cpp)持有抽象接口。[工厂](src/transport_factory.hpp)按构建选项选择实现。默认构建只链接[模拟端](src/simulated_transport.cpp)，独立运行默认静默。仅设置 `R680A_SIMULATE=1` 才启用 50 Hz 模拟底盘。自动测试用 `R680A_SIM_TX_FILE` 指向新文件，按顺序写出逐次提交的原始 11 字节。单元测试用默认构造的模拟端执行 `inject` 和 `take_sent`。
+
+启用 `CONTROLLER_BUILD_IPCS=ON` 后节点直接使用 IPCS，忽略模拟变量。启动等待就绪最多 3 秒。普通接收超时继续等待，未就绪或 IO 错误按日志核对对端并重启节点。退出先停 Orin，再停控制端。原始报文校验失败时向标准错误输出方向、长度和全帧十六进制。托管回调要求驱动保证所报长度可读，超过通道最大池容量的错误描述符只报长度。
+
 ## P2 · C++11 传输库
 
-[抽象接口](include/controller_gateway/southbound_transport.hpp)与 [IpcsTransport](ipcs/include/controller_gateway/ipcs_transport.hpp) 分开声明。[实现](ipcs/src/ipcs_transport.cpp)和[帧校验](ipcs/src/wire.hpp)独立于 ROS。六类下行、三类上行均使用宏 `INSTANCE`、`CHANNEL` 指定的同一托管通道，默认 `1/1`。当前 EB 配置中该实例对应 M7_1，TX/RX 中断为 11/10，通道 1 的池大小为 16、256、4096 字节。驱动初始化全部实例，只等待所选实例就绪。无此通道、非托管或无接收中断时，`open()` 在初始化前返回 `no_route`。
+[抽象接口](include/controller_gateway/southbound_transport.hpp)与 [IpcsTransport](ipcs/include/controller_gateway/ipcs_transport.hpp) 分开声明。[实现](ipcs/src/ipcs_transport.cpp)和[帧校验](include/controller_gateway/wire.hpp)独立于 ROS。六类下行、三类上行均使用宏 `INSTANCE`、`CHANNEL` 指定的同一托管通道，默认 `1/1`。当前 EB 配置中该实例对应 M7_1，TX/RX 中断为 11/10，通道 1 的池大小为 16、256、4096 字节。驱动初始化全部实例，只等待所选实例就绪。无此通道、非托管或无接收中断时，`open()` 在初始化前返回 `no_route`。
 
 按每个托管缓冲区一帧完整原始数据处理。下行 11 字节，上行 24、19 或 8 字节，CM7 必须按实际帧长申请足够大的池。待实板核对固件、内存布局、中断及此帧边界。
 
@@ -13,7 +19,7 @@
 
 ### WSL 验证
 
-在正式工作区的 Ubuntu 22.04 终端执行。测试使用本地 `src/ipcs_new_stub` 的声明和可控的 C 函数替身，经过 EB 注册的真实回调入口。模拟节点单独链接北向库。
+在正式工作区的 Ubuntu 22.04 终端执行。测试使用本地 `src/ipcs_new_stub` 的声明和可控的 C 函数替身，经过 EB 注册的真实回调入口。模拟节点通过相同接口调用南向模拟端。
 
 ```bash
 source /opt/ros/humble/setup.bash
@@ -38,11 +44,11 @@ IPCS_CHANNEL:pn-controller-gateway = "1"
 
 执行 `bitbake controller-gateway`。如 sysroot 无唯一的 `ipc-shm-uio.ko`，设置 `IPCS_DRIVER_DIR:pn-controller-gateway` 为板上模块所在绝对目录。配置阶段只在任务私有副本编译带 `-fPIC` 的 UIO 静态库。内核模块由 `ipc-shm` 提供。用 `oe-pkgdata-util list-pkg-files controller-gateway-ipcs` 核对独立包中的 `libcontroller_ipcs.so.1`，头文件在开发包。移除该选项并重建即可回到默认模拟构建。
 
-有匹配 BSP 头文件与可链接的用户态库时，目标板也可在控制端工作区执行 `colcon build --cmake-args -DCONTROLLER_BUILD_IPCS=ON -DIPCS_INCLUDE_DIR=/path/to/include -DIPCS_UIO_LIBRARY=/path/to/libipc-shm.a -DINSTANCE=1 -DCHANNEL=1`。P2 交付库，运行 `controller_gateway_node` 仍为模拟模式。实板通道联调使用下方独立程序。
+有匹配 BSP 头文件与可链接的用户态库时，目标板也可在控制端工作区执行 `colcon build --cmake-args -DCONTROLLER_BUILD_IPCS=ON -DIPCS_INCLUDE_DIR=/path/to/include -DIPCS_UIO_LIBRARY=/path/to/libipc-shm.a -DINSTANCE=1 -DCHANNEL=1`。开启后节点内含 IPCS 适配器和静态 UIO 库。须另行提供匹配的内核模块，不要与下方独立程序同时运行。
 
 ## IPCS 独立通道测试
 
-`ipcs/stub_test/` 提供 C++11 命令行程序。它直接编译 [EB 生成的 C 配置](ipcs/config/output/src/ipcs_Ip_Cfg.c)，并用[配套头文件](ipcs/config/output/include/ipcs_Ip_Cfg.h)声明的三个回调接收数据。ROS 2 节点继续使用原有模拟反馈。
+`ipcs/stub_test/` 提供 C++11 命令行程序。它直接编译 [EB 生成的 C 配置](ipcs/config/output/src/ipcs_Ip_Cfg.c)，并用[配套头文件](ipcs/config/output/include/ipcs_Ip_Cfg.h)声明的三个回调接收数据。独立测试程序不运行 ROS 2 节点。
 
 ### WSL 最小替身
 

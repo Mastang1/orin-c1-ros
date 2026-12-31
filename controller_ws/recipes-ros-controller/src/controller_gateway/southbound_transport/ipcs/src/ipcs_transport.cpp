@@ -1,5 +1,6 @@
 #include "controller_gateway/ipcs_transport.hpp"
-#include "wire.hpp"
+#include "controller_gateway/wire.hpp"
+#include "controller_gateway/frame_error.hpp"
 
 #include <cerrno>
 #include <condition_variable>
@@ -167,15 +168,26 @@ void receive_managed(std::uint8_t instance, int channel, void* buffer, std::size
     lock.unlock();
 
     Event event;
-    if (accept && buffer && (size == 8 || size == 19 || size == 24)) {
-        // UIO memory requires byte accesses. Own the copy before returning the RX buffer.
+    if (accept && buffer) {
+        // The driver owns [buffer, buffer + size) until ReleaseBuf. Access UIO bytewise.
         const auto* src = static_cast<const volatile std::uint8_t*>(buffer);
-        event.frame.length = size;
-        for (std::size_t i = 0; i < size; ++i) {
-            event.frame.bytes[i] = src[i];
-        }
-        if (wire::valid_feedback(event.frame)) {
-            event.result = Status::ok;
+        const auto& route = ipcs_shm_instances_cfg.shm_cfg[instance_id].channels[channel_id];
+        const auto& managed = route.ch.managed;
+        if (size > managed.pools[managed.num_pools - 1].buf_size) {
+            // Impossible descriptor. No readable payload can be inferred from this size.
+            std::fprintf(stderr, "Invalid IPCS buffer length=%zu exceeds managed pool\n", size);
+        } else if (size > event.frame.bytes.size()) {
+            report_invalid("feedback", src, size);
+        } else {
+            event.frame.length = size;
+            for (std::size_t i = 0; i < size; ++i) {
+                event.frame.bytes[i] = src[i];
+            }
+            if (wire::valid_feedback(event.frame)) {
+                event.result = Status::ok;
+            } else {
+                report_invalid("feedback", event.frame.bytes.data(), size);
+            }
         }
     }
     // Every EB managed channel is active, even when its data is not selected.
@@ -317,6 +329,8 @@ Status IpcsTransport::send(CommandKind kind, const CommandFrame& frame) noexcept
         return Status::invalid_state;
     }
     if (!wire::valid_command(kind, frame)) {
+        lock.unlock();
+        report_invalid("command", frame.data(), frame.size());
         return Status::invalid_frame;
     }
     // One producer. A synchronous callback from Tx must be able to enter the gate.

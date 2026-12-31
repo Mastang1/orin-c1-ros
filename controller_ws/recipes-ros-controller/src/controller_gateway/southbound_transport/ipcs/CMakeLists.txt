@@ -25,14 +25,19 @@ if(CONTROLLER_BUILD_IPCS)
   if(NOT EXISTS "${IPCS_INCLUDE_DIR}/ipc-shm.h" OR NOT EXISTS "${IPCS_UIO_LIBRARY}")
     message(FATAL_ERROR "IPCS requires the BSP user-space header and library; set IPCS_INCLUDE_DIR and IPCS_UIO_LIBRARY")
   endif()
-  find_package(Threads REQUIRED)
-  add_library(controller_ipcs SHARED ${transport_sources})
-  configure_transport(controller_ipcs "${IPCS_INCLUDE_DIR}")
-  target_compile_definitions(controller_ipcs PRIVATE R680A_SINGLE_USE_UIO)
-  target_link_libraries(controller_ipcs PRIVATE "${IPCS_UIO_LIBRARY}" Threads::Threads rt)
+  # Reuse the same adapter in the standalone library and the offline node.
+  # The single-file node must not require a separate adapter .so at runtime.
+  add_library(controller_ipcs_objects OBJECT ${transport_sources})
+  configure_transport(controller_ipcs_objects "${IPCS_INCLUDE_DIR}")
+  set_target_properties(controller_ipcs_objects PROPERTIES POSITION_INDEPENDENT_CODE ON)
+  target_compile_definitions(controller_ipcs_objects PRIVATE R680A_SINGLE_USE_UIO)
+  target_link_libraries(controller_ipcs_objects PUBLIC "${IPCS_UIO_LIBRARY}" Threads::Threads rt)
+  add_library(controller_ipcs SHARED)
+  target_link_libraries(controller_ipcs PUBLIC controller_ipcs_objects)
   set_target_properties(controller_ipcs PROPERTIES VERSION 1.0.0 SOVERSION 1 LINK_FLAGS "-Wl,--no-undefined")
   install(TARGETS controller_ipcs LIBRARY DESTINATION lib)
-  install(DIRECTORY ../include/ include/ DESTINATION include)
+  install(DIRECTORY ../include/ include/ DESTINATION include
+    PATTERN "simulated_transport.hpp" EXCLUDE)
 endif()
 
 # The stub tree is a sibling of controller_ws in the full checkout only.

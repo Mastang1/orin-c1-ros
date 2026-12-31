@@ -227,7 +227,11 @@ TEST_F(IpcsTest, ReturnsBuffersEvenForOtherChannelsOrInvalidFeedback)
         fake.inject(invalid);
         EXPECT_EQ(Status::invalid_frame, link.receive(frame, immediate));
     }
-    fake.inject(Bytes(25, 0));
+    testing::internal::CaptureStderr();
+    fake.inject(Bytes{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+                      16, 17, 18, 19, 20, 21, 22, 23, 0xFF});
+    EXPECT_EQ("Invalid feedback frame len=25 hex=00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D "
+              "0E 0F 10 11 12 13 14 15 16 17 FF\n", testing::internal::GetCapturedStderr());
     EXPECT_EQ(Status::invalid_frame, link.receive(frame, immediate));
     EXPECT_EQ(17u, frame.length);
     EXPECT_EQ(5u, fake.releases);

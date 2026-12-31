@@ -2,12 +2,11 @@
 <package format="3">
   <name>controller_gateway</name>
   <version>0.1.0</version>
-  <description>R680A raw frame receiver and simulated chassis feedback for ROS 2.</description>
+  <description>R680A bidirectional ROS 2 and CM7 frame gateway.</description>
   <maintainer email="maintainer@r680a.invalid">R680A project</maintainer>
   <license>UNLICENSED</license>
   <buildtool_depend>ament_cmake</buildtool_depend>
   <depend>rclcpp</depend>
-  <depend>rcl_interfaces</depend>
   <depend>std_msgs</depend>
   <test_depend>ament_cmake_gtest</test_depend>
   <export>

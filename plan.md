@@ -2,13 +2,13 @@
 
 ## 接手先读
 
-**当前进度**　2026-12-31，用户已明确审核通过独立的 [IPCS Stub Test](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)。[P1 南向抽象接口](docs/CONTROLLER_DESIGN.md#southbound-p1)已获用户审核通过。[P2 代码与测试](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)已交付，待审核。六类指令与三类反馈共用 `INSTANCE`、`CHANNEL` 指定的通道，默认均为 1。WSL 已完成替身验收与模拟闭环。Yocto ARM64 构建、板端 UIO 与 CM7 联调仍待验证。
+**当前进度**　2026-12-31，用户已确认 Stub Test、P1、P2 通过，并将 P3 扩展至编码与模拟验证。[双向透传](docs/CONTROLLER_DESIGN.md#gateway-p3)已接入，待用户审核 P3。六类指令及三类反馈共用 `INSTANCE`、`CHANNEL`，默认均为 1。WSL 验收见[进度](progress.md#p3-review)。Yocto ARM64、板端 UIO 及 CM7 联调仍待验证。
 
 | 阶段 | 本次允许交付的内容 | 状态 | 用户审核记录 |
 |---|---|---|---|
 | [P1](#p1) | [南向抽象接口与完整函数签名设计](docs/CONTROLLER_DESIGN.md#southbound-p1) | 已通过 | 2026-12-31 用户审核通过 C++11 五接口方案 |
-| [P2](#p2) | 按已批准的接口开发 IPCS 实现 | 待审核 | — |
-| [P3](#p3) | 北向收帧、分发与南向双向传输的集成设计 | 等待 P2 审核 | — |
+| [P2](#p2) | 按已批准的接口开发 IPCS 实现 | 已通过 | 2026-12-31 用户审核通过 P2，要求执行 P3 |
+| [P3](#p3) | 南北向双向透传、分流入口及模拟验证 | 待审核 | — |
 
 **每次只处理一个阶段。** 完成后将该行改为“待审核”，更新本页当前进度和 [progress.md](progress.md)，列出交付路径、验证结果、未决问题和下一步。按 [AGENTS.md](AGENTS.md) 同步手册、检查、提交并核对推送，随后结束本轮，等待用户审核。P3 也必须停止。
 
@@ -18,7 +18,7 @@
 
 ## 顶层南北向通信的业务帧
 
-后续顶层南北向通信传输的就是[串口通信协议参考文档](refs/up-down-frames.md)中定义的原始业务帧。P1 接口设计、P2 IPCS 实现和 P3 集成设计均以此文档为参考，逐帧核对帧长、字段顺序、字节序、单位、帧头帧尾和 BCC 校验。
+后续顶层南北向通信传输的就是[串口通信协议参考文档](refs/up-down-frames.md)中定义的原始业务帧。P1 接口设计、P2 IPCS 实现和 P3 集成均以此文档为参考，逐帧核对帧长、字段顺序、字节序、单位、帧头帧尾和 BCC 校验。
 
 | 业务数据流向 | 原串口链路 | 目标链路 |
 |---|---|---|
@@ -29,7 +29,7 @@
 
 ## 已有链路和约束
 
-基线 `795d9e8`。主控板包位于 [controller_gateway/](controller_ws/recipes-ros-controller/src/controller_gateway/)。[北向节点](controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/controller_gateway.cpp) 已能接收 Orin 指令并打印，按最后的有效速度以默认 50 Hz 发布模拟反馈。[南向目录](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 包含独立测试工程，ROS 节点尚未连接 CM7。
+改造前基线 `795d9e8`。主控板包位于 [controller_gateway/](controller_ws/recipes-ros-controller/src/controller_gateway/)。[北向节点](controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/controller_gateway.cpp) 已能接收 Orin 指令并打印，按最后的有效速度以默认 50 Hz 发布模拟反馈。[南向目录](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 包含独立测试工程，ROS 节点尚未连接 CM7。
 
 - 下行从 `/controller/in/command_frame` 接收速度、机械臂、灯光、升降、回充及安全控制指令。正常链路每条有效指令顺序分发一次，保留全部 11 字节，包括机械臂尾字节、重复写入、停车和收臂。非法帧不得分发。
 - 上行将 CM7 的底盘 24 字节、测距 19 字节、回充 8 字节有效帧按到达顺序发布至 `/controller/out/feedback_frame`。实板没有新帧就不发布，不合成反馈、不重放旧帧。
@@ -53,7 +53,7 @@
 
 ## P2 · 开发 IPCS 实现
 
-**2026-12-31 送审**　用户确认全部业务共用一个通道，`INSTANCE=1`、`CHANNEL=1` 为默认值。[C++11 实现](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/src/ipcs_transport.cpp)沿用 P1 五个操作。[替身测试](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/test/test_ipcs_transport.cpp)、[构建说明](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)及[验收记录](progress.md#p2-review)已提交。按一个托管缓冲区承载一帧处理，待 CM7 确认。P2 审核通过前停在本阶段。
+**2026-12-31 审核通过**　用户确认全部业务共用一个通道，`INSTANCE=1`、`CHANNEL=1` 为默认值。[C++11 实现](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/src/ipcs_transport.cpp)沿用 P1 五个操作。[替身测试](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/test/test_ipcs_transport.cpp)、[构建说明](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)及[验收记录](progress.md#p2-review)已提交。按一个托管缓冲区承载一帧处理，待 CM7 确认。用户已同意进入 P3。
 
 1. 向 BSP 和 CM7 端核对 UIO/CDEV、实例、通道、缓冲区模式、内存布局、通知方式、路由和依赖来源。记录未确认项，禁止套用示例板的地址、中断或通道。
 2. 在 `southbound_transport/ipcs/` 内实现生命周期、原始帧收发、缓冲区归还、故障报告与安全退出。驱动细节封装在实现内，保持北向现有回调与模拟路径不变。
@@ -63,12 +63,12 @@
 
 <a id="p3"></a>
 
-## P3 · 设计北向收发、分发与南向传输的衔接
+## P3 · 基于南向接口实现双向透传
 
-前置条件为 P2 已获用户通过。以实际接口和已确认的路由为依据。
+**2026-12-31 送审**　按用户本轮确认，P3 同时交付设计、实现和模拟验收。见[主控板详细设计](docs/CONTROLLER_DESIGN.md)、[节点](controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/controller_gateway.cpp)、[南向实现](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)及[测试记录](progress.md#p3-review)。
 
-1. 画出下行时序。北向 `on_command` 收帧 → 校验及 `classify_command` 分类 → 路由选择 → 南向接口发送 → CM7。列出六类指令的路由、无效输入处理、顺序保证和发送失败处理。
-2. 画出上行时序。CM7 → 南向接收 → 帧校验与线程交接 → 北向 `feedback_->publish`。说明数据生命周期、拥塞、断流、恢复及关闭时如何处理在途消息。
-3. 标出 `main.cpp`、北向节点、分发逻辑与南向实现的职责及修改位置。明确模拟与实板路径互斥，实板禁用 `on_feedback_timer` 模拟回包。制定逐帧比对、断流零输出、恢复不重放和退出尾帧的验收用例。
+1. 下行在北向校验 ROS 布局和 11 字节协议，调用 `filter` 按帧头分流。保留本地处理入口，目前仅 `default` 分支，全部有效帧逐次原样调用 `send`。
+2. 上行由接收线程调用 `receive`，有效的 24、19、8 字节反馈按序发布。删除北向常规帧打印、速度缓存和周期反馈。双向校验失败打印完整十六进制报文并丢弃。
+3. 启动调用 `open`、`wait_ready`，停止调用 `stop` 并等待接收线程退出。本次不扩展重连策略。模拟实现支持注入 RX 和核对 TX。分别验证无输入不发布、恢复不重放、重复指令及退出尾帧。
 
-**交付与停止**　在主控板详细设计中提交两张时序图、路由表、修改点清单及端到端验收方案。此阶段只交付设计，停止并等用户审核 P3，不自动开始集成编码。
+**停止条件**　提交推送后等待 P3 审核。实板构建与 CM7 收发须另行记录。

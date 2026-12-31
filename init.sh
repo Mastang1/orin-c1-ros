@@ -44,10 +44,13 @@ for side in controller orin; do
             export CMAKE_PREFIX_PATH="$dep${CMAKE_PREFIX_PATH:+:$CMAKE_PREFIX_PATH}"
         fi
         sources=src
+        build_args=()
         if [[ "$side" == controller ]]; then
             sources=recipes-ros-controller/src
+            # WSL never selects a board backend, including with a reused CMake cache.
+            build_args=(--cmake-args -DCONTROLLER_BUILD_IPCS=OFF -DBUILD_TESTING=ON)
         fi
-        colcon build --base-paths "$sources" --parallel-workers 2
+        colcon build --base-paths "$sources" --parallel-workers 2 "${build_args[@]}"
         if [[ "$side" == controller && "$1" == loop ]]; then
             colcon test --return-code-on-test-failure
             colcon test-result --verbose
