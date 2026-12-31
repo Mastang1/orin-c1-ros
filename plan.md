@@ -2,11 +2,11 @@
 
 ## 接手先读
 
-**当前进度**　2026-12-31，独立的 [IPCS Stub 编译与收发验证](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)已交付，待审核。WSL 已完成最小替身验收。测试工程只构建 UIO 用户态库和 demo，内核模块由 Yocto 的 `ipc-shm` 包独立提供。Yocto ARM64 构建及板端 UIO 与 CM7 联调待验证。P1 至 P3 尚未启动。
+**当前进度**　2026-12-31，用户已明确审核通过独立的 [IPCS Stub Test](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)。[P1 南向抽象接口](docs/CONTROLLER_DESIGN.md#southbound-p1)已交付，待用户审核。WSL 已完成替身验收与接口声明检查。Yocto ARM64 构建、板端 UIO 与 CM7 联调仍待验证。
 
 | 阶段 | 本次允许交付的内容 | 状态 | 用户审核记录 |
 |---|---|---|---|
-| [P1](#p1) | 南向抽象接口与完整函数签名设计 | 未开始 | — |
+| [P1](#p1) | [南向抽象接口与完整函数签名设计](docs/CONTROLLER_DESIGN.md#southbound-p1) | 待审核 | — |
 | [P2](#p2) | 按已批准的接口开发 IPCS 实现 | 等待 P1 审核 | — |
 | [P3](#p3) | 北向收帧、分发与南向双向传输的集成设计 | 等待 P2 审核 | — |
 
@@ -40,6 +40,8 @@
 <a id="p1"></a>
 
 ## P1 · 设计可替换的南向接口
+
+**2026-12-31 送审**　[主控板详细设计第 7 节](docs/CONTROLLER_DESIGN.md#southbound-p1)给出一套 `ISouthboundTransport` 接口和六个操作。声明与样本核对见[进度](progress.md#p1-review)。待用户审核后再进入 P2。
 
 1. 从六类指令、三类反馈及双向时序提取共同需求。明确帧边界、方向、逻辑路由、有效长度和缓冲区所有权。
 2. 采用接口与实现分离的设计。给出 C++17 抽象接口和完整函数签名，覆盖初始化、就绪、发送、接收、停止及释放。说明返回值、错误类型、回调线程、阻塞与超时、队列满、断流和退出时的行为。

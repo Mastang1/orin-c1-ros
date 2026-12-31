@@ -8,7 +8,7 @@
 
 **当前模拟实现**　按到达顺序接收并打印全部指令字节，提取合规速度作为模拟状态，按固定周期发出底盘反馈。机械臂等指令仅在本地记录收到。实际位置积分、原业务发布都留在 Orin。
 
-执行顺序和用户审核状态见[南向通信计划](../plan.md)，技术约束见[第 6 节](#ipcs-plan)。
+执行顺序和用户审核状态见[南向通信计划](../plan.md)，技术约束见[第 6 节](#ipcs-plan)。C++17 南向抽象接口与参数约定见[第 7 节](#southbound-p1)。
 
 ## 1. 边界与对应位置
 
@@ -259,3 +259,64 @@ ros2 topic hz /controller/out/feedback_frame
 - managed 通道见同一头文件第 135–136、269–296 行。发送侧申请 `ipcsShmAcquireBuf`，按实际长度写入并调用 `ipcsShmTx`。接收回调先复制到自有存储，再对收到的缓冲区调用一次 `ipcsShmReleaseBuf`，异常报文也应归还。不要把该接收释放接口直接用于本地发送失败的缓冲区，见 `ipc-shm.c:847–928`。
 - unmanaged 通道见同一头文件第 148–149、309–323 行。初始化后一次获取本地内存，用 `ipcsShmUnmanagedTx` 通知对端。回调没有长度参数，必须事先明确有效长度与读写同步方式。
 - `mpu/test/sample_user/sample.c:89–96,173–199,281–305,393` 可对照初始化、接收归还、发送及退出。驱动 README 说明单生产者、单消费者约束，禁止让多个回调并发操作同一发送队列。
+
+<a id="southbound-p1"></a>
+
+## 7. P1 南向通信抽象接口
+
+上层持有一个 `ISouthboundTransport`，使用同一组操作向 CM7 发指令、取反馈。创建对象时注入 IPCS 或模拟实现。板级配置、通道映射和队列容量由具体实现管理。
+
+```cpp
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <variant>
+
+namespace controller::southbound {
+
+using Timeout = std::chrono::milliseconds;
+enum class CommandKind { velocity, arm, rgb, lift, recharge, security };
+using CommandFrame = std::array<std::uint8_t, 11>;
+
+using Chassis = std::array<std::uint8_t, 24>;
+using Ranges = std::array<std::uint8_t, 19>;
+using ChargeState = std::array<std::uint8_t, 8>;
+using FeedbackFrame = std::variant<Chassis, Ranges, ChargeState>;
+
+enum class Status {
+    ok, invalid_argument, invalid_state, not_ready, timeout, invalid_frame,
+    no_route, queue_full, no_buffer, submission_unknown, stopped, io_error
+};
+
+class ISouthboundTransport {
+public:
+    virtual ~ISouthboundTransport() noexcept = default;
+
+    [[nodiscard]] virtual Status open() noexcept = 0;
+    [[nodiscard]] virtual Status wait_ready(Timeout timeout) noexcept = 0;
+    [[nodiscard]] virtual Status send(
+        CommandKind kind, const CommandFrame& frame) noexcept = 0;
+    [[nodiscard]] virtual Status receive(
+        FeedbackFrame& out, Timeout timeout) noexcept = 0;
+    [[nodiscard]] virtual Status stop(Timeout timeout) noexcept = 0;
+    [[nodiscard]] virtual Status close() noexcept = 0;
+};
+
+}  // namespace controller::southbound
+```
+
+| 调用顺序 | 参数与结果 |
+|---|---|
+| `open()` → `wait_ready(timeout)` | 初始化资源，确认对端就绪。等待单位为毫秒，0 表示立即检查，负值返回 `invalid_argument`。未就绪禁止收发 |
+| `send(kind, frame)` | 单一发送者按调用顺序提交。类型给出逻辑路由，原始 11 字节只借用到返回。立即尝试一次，成功表示本地提交。失败或结果未知均不自动重发 |
+| `receive(out, timeout)` | 一个独立消费者按接纳顺序取帧，可与发送并行。仅 `ok` 时写入一帧自有数据，类型决定长度。无新帧返回 `timeout`，断流不重放。队满拒绝新帧并向接收者报告 `queue_full` |
+| `stop(timeout)` → `close()` | 停止接纳、唤醒等待者返回 `stopped`，等待在途操作结束。超时保留资源，可再次停止。成功停止后释放资源，重复停止或关闭安全 |
+
+**帧边界**　按[第 3.2 节](#32-识别顺序与有效性)及[协议参考](../refs/up-down-frames.md)检查实际长度、头尾和 BCC。类型冲突或坏帧拒绝交付。保留机械臂第 11 字节、安全帧特殊尾、重复写入和停车后收臂的次序。现有分类器将 `7B 01 00 …` 归入速度，`02/03/FF` 的业务映射待确认。
+
+**替换检查**　相同调用方分别注入两种实现，核对下表。底层回调只向实现内部移交数据，公共接口不暴露 ROS 消息或驱动资源。
+
+| 核对项 | IPCS 实现 | 模拟实现 |
+|---|---|---|
+| 发送 | 把六种逻辑类型映射到已确认的路由，逐次提交原帧 | 逐次记录类型和全部字节，比对顺序与次数 |
+| 接收与停止 | 复制后按所有权归还缓冲区，等在途回调结束再释放 | 注入 24、19、8 字节反馈和断流，核对顺序、超时、停止唤醒 |

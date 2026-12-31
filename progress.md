@@ -19,7 +19,14 @@
 - [x] 2026-12-31 已登记三个阶段。登记时仅有北向模拟闭环，尚未执行 P1。先设计可替换的接口和签名，审核后再开发 IPCS 实现，最后单独设计北向收发与南向分发。
 - [x] 2026-12-31 已将[串口业务帧协议](refs/up-down-frames.md)原样复制到 `refs/`，源文件与副本的 SHA-256 一致。[南向通信计划](plan.md#顶层南北向通信的业务帧)已明确上行反馈为北向、下行指令为南向。
 
-## IPCS 独立验证 · 待审核
+<a id="p1-review"></a>
+
+### 2026-12-31 · P1 接口送审
+
+- [主控板详细设计第 7 节](docs/CONTROLLER_DESIGN.md#southbound-p1)定义一套 C++17 抽象接口，六个操作覆盖六类指令和三类反馈。按[阶段表](plan.md)等待审核。
+- WSL G++ 11.4.0 检查六个签名、调用和帧长度。用现有分类器核对 `log/loop-7fojlfk_/` 的 19 + 4 条历史输入及协议示例。Windows 离线检查、Orin 边界与 8 项回归通过。板级路由及参考命令码差异待确认。此次只交付设计，运行时与实板行为待验证。
+
+## IPCS 独立验证 · 2026-12-31 用户审核通过
 
 2026-12-31，已将 `refs/config` 整体移至 [ipcs/config](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/config/)，11 个文件逐一与移位前 Git 对象核对，内容一致。[独立测试工程](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/ipcs/stub_test/)共用两份 EB 配置和一份 Makefile。WSL 使用 [ipcs_new_stub](src/ipcs_new_stub/)，板端使用 [Yocto 配方](controller_ws/recipes-ros-controller/ipcs-stub-test/ipcs-stub-test_0.1.0.bb)从指定的真实驱动源码编译 UIO 库。操作见[通道测试说明](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md)。
 
