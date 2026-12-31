@@ -16,6 +16,17 @@
 - 只有用户明确通过后，才记录审核日期与结论并推进。测试通过、Git 提交、上轮对其他任务的授权均不能代替用户审核。
 - 若缺资料，标为“受阻”并写清缺少的输入和已完成项。后续从该阶段恢复。执行状态与实板验证结果分开记录。
 
+## 顶层南北向通信的业务帧
+
+后续顶层南北向通信传输的就是[串口通信协议参考文档](refs/up-down-frames.md)中定义的原始业务帧。P1 接口设计、P2 IPCS 实现和 P3 集成设计均以此文档为参考，逐帧核对帧长、字段顺序、字节序、单位、帧头帧尾和 BCC 校验。
+
+| 业务数据流向 | 原串口链路 | 目标链路 |
+|---|---|---|
+| **上行 = 北向**（反馈帧） | STM32 → Orin | CM7 → 主控板 → Orin NX |
+| **下行 = 南向**（指令帧） | Orin → STM32 | Orin NX → 主控板 → CM7 |
+
+表中的方向按业务帧的目的端划分。主控板的北向 ROS 2 接口和南向 IPCS 接口均需双向收发。
+
 ## 已有链路和约束
 
 基线 `795d9e8`。主控板包位于 [controller_gateway/](controller_ws/recipes-ros-controller/src/controller_gateway/)。[北向节点](controller_ws/recipes-ros-controller/src/controller_gateway/northbound_transport/src/controller_gateway.cpp) 已能接收 Orin 指令并打印，按最后的有效速度以默认 50 Hz 发布模拟反馈。[南向目录](controller_ws/recipes-ros-controller/src/controller_gateway/southbound_transport/README.md) 仅作预留，尚未连接 CM7。
