@@ -6,6 +6,8 @@
 
 本机只使用 `/mnt/c/tangyapeng/wsl_workspace/_car_wsl_development`。`orin_ws/src/` 与 `controller_ws/recipes-ros-controller/src/` 为真实源码目录，构建和安装各自独立。根目录 `log/` 保存模拟闭环日志，`.wsl/previous-src/` 保存迁移前的生成物。
 
+**2026-12-31**　已在 `AGENTS.md` 的每次调用必读章节明确，`src/ipcs_new/` 是嵌入式驱动，当前 Windows / WSL 环境无法编译通过。本地仅做源码分析和 ROS 2 模拟验证。驱动构建与实板收发仍待验证。
+
 ## 下一阶段 · IPCS-01
 
 [需求](docs/REQUIREMENTS.md#ipcs-01) · [接入计划与验收](docs/CONTROLLER_DESIGN.md#ipcs-plan) · [本地文件地图](AGENTS.md#文件地图)

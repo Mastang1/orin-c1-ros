@@ -1,6 +1,6 @@
 # R680A 使用与部署手册
 
-2026-12-30 · ROS 2 Humble · WSL Ubuntu 22.04 · Orin NX 与模拟主控板
+2026-12-31 · ROS 2 Humble · WSL Ubuntu 22.04 · Orin NX 与模拟主控板
 
 **从旧版升级**　控制板开发目录已由 `board_ws/` 迁至 `controller_ws/`。先停止旧节点，另开未加载旧安装的终端。两端都要重新构建并加载自己的 `install/setup.bash`。若旧终端设置过测试话题，执行 `unset R680A_FRAME_TX R680A_FRAME_RX` 后再启动。不要同时运行新旧控制端。
 
@@ -29,6 +29,8 @@ bash init.sh loop
 **使用范围**　已在 WSL 两个本机进程间验证。主控板是模拟端，不能用来控制真车。两块目标板的原生构建和跨板联调仍待验证。
 
 **IPCS 接入状态**　[主控板双向转发](CONTROLLER_DESIGN.md#ipcs-plan)尚在规划。复制底层源码不会启用实板通信。当前 RX 日志只表示 ROS 收帧，50 Hz TX 来自模拟器，均不能证明 CM7 已收发。现有构建、安装、运行和卸载步骤不变。
+
+**本机构建范围**　`src/ipcs_new/` 是主控板嵌入式驱动工程，在当前 Windows / WSL Ubuntu 环境无法编译通过。无需进入该目录执行 `make` 或 `colcon build`。按上面的 `bash init.sh loop` 验证两个 ROS 2 工程即可。驱动需在匹配目标板 BSP 的环境中另行构建。
 
 ## 目录与文档
 
